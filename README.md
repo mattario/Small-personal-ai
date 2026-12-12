@@ -20,12 +20,15 @@ statistics. On Android, it also provides a local GGUF chat runtime.
 - A deterministic math engine evaluates arithmetic, parentheses, powers,
   roots, logarithms, trigonometry, and basic constants. Proposed answers can
   be checked independently and are persisted in SQLite.
+- Source-derived fill-in-the-blank questions can be generated from indexed
+  documents. Answers are checked against the source term deterministically;
+  two consecutive correct attempts mark a question mastered.
 - Android inference does not require a cloud API or network connection. The
   llama.cpp source is fetched during an Android build; model inference itself
   is local.
 
-Independent verification of natural-language answers against trusted documents,
-OCR for scanned PDFs, and AI-generated/retested questions are **not implemented**.
+Independent verification of free-form natural-language answers against trusted
+documents and OCR for scanned PDFs are **not implemented**.
 The model has not been retrained on user data; chat history is not model memory.
 Do not treat generated answers as verified or cited.
 

@@ -55,6 +55,14 @@ export async function renderAssistant(root: HTMLElement) {
         ${verificationList(state)}
       </section>
       <section>
+        <h2>Source study questions</h2>
+        <form id="generate-question-form">
+          <input name="topic" placeholder="Topic or leave blank for all documents">
+          <button ${state.documents.length ? '' : 'disabled'}>Generate from sources</button>
+        </form>
+        ${studyQuestionList(state)}
+      </section>
+      <section>
         <h2>Conversations</h2>
         <button id="new-conversation">New conversation</button>
         <div>${state.conversations.map((conversation) =>
@@ -101,6 +109,29 @@ export async function renderAssistant(root: HTMLElement) {
           : `Incorrect: ${result.expression} = ${result.computedAnswer}; proposed ${result.claimedAnswer}.`
       })
     })
+    root.querySelector('#generate-question-form')?.addEventListener('submit', (event) => {
+      event.preventDefault()
+      const form = event.currentTarget as HTMLFormElement
+      const topic = new FormData(form).get('topic') as string
+      void act(async () => {
+        await plugin.generateStudyQuestions({ topic })
+        notice = 'Generated source-derived study questions.'
+      })
+    })
+    root.querySelectorAll<HTMLButtonElement>('[data-study-question]').forEach((button) =>
+      button.addEventListener('click', () => {
+        const questionId = button.dataset.studyQuestion
+        if (!questionId) return
+        const answer = window.prompt('Answer this source-derived question:')
+        if (!answer) return
+        void act(async () => {
+          const result = await plugin.submitStudyAnswer({ questionId, answer })
+          notice = result.isCorrect
+            ? `Correct. Source: ${result.documentName}, page ${result.pageStart}.`
+            : `Incorrect. The source answer is ${result.correctAnswer}: ${result.sourceText}`
+          if (result.mastered) notice += ' Mastered after two consecutive correct answers.'
+        })
+      }))
     root.querySelector('#import-model')?.addEventListener('click', () =>
       act(async () => { await plugin.importModel(); notice = 'Model imported into private app storage.' }))
     root.querySelectorAll<HTMLButtonElement>('[data-load-model]').forEach((button) =>
@@ -198,6 +229,16 @@ function verificationList(state: AssistantState) {
         : item.isCorrect
           ? ' — independently verified correct'
           : ` — proposed ${escapeHtml(item.claimedAnswer)} was incorrect`}
+    </li>`).join('')}</ul>`
+}
+
+function studyQuestionList(state: AssistantState) {
+  if (!state.studyQuestions.length) return '<p>No outstanding source questions.</p>'
+  return `<ul>${state.studyQuestions.map((question) => `
+    <li>
+      ${escapeHtml(question.prompt)}
+      <span>— ${escapeHtml(question.documentName)}, page ${question.pageStart}</span>
+      <button data-study-question="${escapeHtml(question.id)}">Answer</button>
     </li>`).join('')}</ul>`
 }
 

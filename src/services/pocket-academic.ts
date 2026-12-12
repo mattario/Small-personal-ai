@@ -39,11 +39,26 @@ export interface MathVerification {
   createdAt: number
 }
 
+export interface StudyQuestion {
+  id: string
+  prompt: string
+  answer: string
+  documentId: string
+  documentName: string
+  pageStart: number
+  pageEnd: number
+  sourceText: string
+  correctStreak: number
+  mastered: boolean
+  createdAt: number
+}
+
 export interface AssistantState {
   models: LocalModel[]
   conversations: Conversation[]
   documents: AcademicDocument[]
   mathVerifications: MathVerification[]
+  studyQuestions: StudyQuestion[]
   loadedModelId: string | null
 }
 
@@ -70,6 +85,18 @@ export interface PocketAcademicPlugin {
     claimedAnswer: string
     computedAnswer: string
     isCorrect: boolean
+  }>
+  generateStudyQuestions(options: { topic: string }): Promise<{ questions: StudyQuestion[] }>
+  submitStudyAnswer(options: {
+    questionId: string
+    answer: string
+  }): Promise<{
+    isCorrect: boolean
+    correctAnswer: string
+    sourceText: string
+    documentName: string
+    pageStart: number
+    mastered: boolean
   }>
   createConversation(): Promise<Conversation>
   getMessages(options: { conversationId: string }): Promise<{ messages: ChatMessage[] }>

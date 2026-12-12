@@ -54,8 +54,30 @@ internal data class MathVerification(
     val createdAt: Long,
 )
 
+internal data class StudyQuestion(
+    val id: String,
+    val prompt: String,
+    val answer: String,
+    val documentId: String,
+    val documentName: String,
+    val pageStart: Int,
+    val pageEnd: Int,
+    val sourceText: String,
+    val correctStreak: Int,
+    val mastered: Boolean,
+    val createdAt: Long,
+)
+
+internal data class QuestionAttempt(
+    val id: String,
+    val questionId: String,
+    val answer: String,
+    val isCorrect: Boolean,
+    val createdAt: Long,
+)
+
 internal class PocketAcademicDatabase(context: Context) :
-    SQLiteOpenHelper(context, "pocket-academic.db", null, 3) {
+    SQLiteOpenHelper(context, "pocket-academic.db", null, 4) {
 
     override fun onConfigure(db: SQLiteDatabase) {
         db.setForeignKeyConstraintsEnabled(true)
@@ -119,9 +141,71 @@ internal class PocketAcademicDatabase(context: Context) :
                 created_at INTEGER NOT NULL
             )""",
         )
+        db.execSQL(
+            """CREATE TABLE study_questions (
+                id TEXT PRIMARY KEY NOT NULL,
+                prompt TEXT NOT NULL,
+                answer TEXT NOT NULL,
+                document_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+                page_start INTEGER NOT NULL,
+                page_end INTEGER NOT NULL,
+                source_text TEXT NOT NULL,
+                correct_streak INTEGER NOT NULL DEFAULT 0,
+                mastered INTEGER NOT NULL DEFAULT 0,
+                created_at INTEGER NOT NULL
+            )""",
+        )
+        db.execSQL(
+            """CREATE TABLE question_attempts (
+                id TEXT PRIMARY KEY NOT NULL,
+                question_id TEXT NOT NULL REFERENCES study_questions(id) ON DELETE CASCADE,
+                answer TEXT NOT NULL,
+                is_correct INTEGER NOT NULL,
+                created_at INTEGER NOT NULL
+            )""",
+        )
+        db.execSQL("CREATE INDEX question_attempt_question ON question_attempts(question_id, created_at)")
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        if (oldVersion == 1 && newVersion == 4) {
+            createDocumentTables(db)
+            createMathTable(db)
+            createStudyTables(db)
+            return
+        }
+        if (oldVersion == 2 && newVersion == 4) {
+            createMathTable(db)
+            createStudyTables(db)
+            return
+        }
+        if (oldVersion == 3 && newVersion == 4) {
+            db.execSQL(
+                """CREATE TABLE study_questions (
+                    id TEXT PRIMARY KEY NOT NULL,
+                    prompt TEXT NOT NULL,
+                    answer TEXT NOT NULL,
+                    document_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+                    page_start INTEGER NOT NULL,
+                    page_end INTEGER NOT NULL,
+                    source_text TEXT NOT NULL,
+                    correct_streak INTEGER NOT NULL DEFAULT 0,
+                    mastered INTEGER NOT NULL DEFAULT 0,
+                    created_at INTEGER NOT NULL
+                )""",
+            )
+            db.execSQL(
+                """CREATE TABLE question_attempts (
+                    id TEXT PRIMARY KEY NOT NULL,
+                    question_id TEXT NOT NULL REFERENCES study_questions(id) ON DELETE CASCADE,
+                    answer TEXT NOT NULL,
+                    is_correct INTEGER NOT NULL,
+                    created_at INTEGER NOT NULL
+                )""",
+            )
+            db.execSQL("CREATE INDEX question_attempt_question ON question_attempts(question_id, created_at)")
+            return
+        }
         if (oldVersion == 1 && newVersion == 3) {
             db.execSQL(
                 """CREATE TABLE documents (
@@ -444,6 +528,81 @@ internal class PocketAcademicDatabase(context: Context) :
                     )
                 }
             }
+
+    fun insertStudyQuestion(question: StudyQuestion) {
+            writableDatabase.insertOrThrow(
+                "study_questions",
+                null,
+                ContentValues().apply {
+                    put("id", question.id)
+                    put("prompt", question.prompt)
+                    put("answer", question.answer)
+                    put("document_id", question.documentId)
+                    put("page_start", question.pageStart)
+                    put("page_end", question.pageEnd)
+                    put("source_text", question.sourceText)
+                    put("correct_streak", question.correctStreak)
+                    put("mastered", if (question.mastered) 1 else 0)
+                    put("created_at", question.createdAt)
+                },
+            )
+    }
+
+    fun listStudyQuestions(outstandingOnly: Boolean = false): List<StudyQuestion> {
+            val where = if (outstandingOnly) " WHERE q.mastered = 0" else ""
+            return readableDatabase.rawQuery(
+                """SELECT q.id, q.prompt, q.answer, q.document_id, d.name,
+                          q.page_start, q.page_end, q.source_text, q.correct_streak,
+                          q.mastered, q.created_at
+                   FROM study_questions q JOIN documents d ON d.id = q.document_id$where
+                   ORDER BY q.created_at DESC""",
+                null,
+            ).use { cursor ->
+                buildList {
+                    while (cursor.moveToNext()) add(cursor.toStudyQuestion())
+                }
+            }
+    }
+
+    fun getStudyQuestion(id: String): StudyQuestion? =
+            readableDatabase.rawQuery(
+                """SELECT q.id, q.prompt, q.answer, q.document_id, d.name,
+                          q.page_start, q.page_end, q.source_text, q.correct_streak,
+                          q.mastered, q.created_at
+                   FROM study_questions q JOIN documents d ON d.id = q.document_id
+                   WHERE q.id = ?""",
+                arrayOf(id),
+            ).use { cursor -> if (cursor.moveToFirst()) cursor.toStudyQuestion() else null }
+
+    fun recordQuestionAttempt(attempt: QuestionAttempt, question: StudyQuestion) {
+            writableDatabase.beginTransaction()
+            try {
+                writableDatabase.insertOrThrow(
+                    "question_attempts",
+                    null,
+                    ContentValues().apply {
+                        put("id", attempt.id)
+                        put("question_id", attempt.questionId)
+                        put("answer", attempt.answer)
+                        put("is_correct", if (attempt.isCorrect) 1 else 0)
+                        put("created_at", attempt.createdAt)
+                    },
+                )
+                val streak = if (attempt.isCorrect) question.correctStreak + 1 else 0
+                writableDatabase.update(
+                    "study_questions",
+                    ContentValues().apply {
+                        put("correct_streak", streak)
+                        put("mastered", if (streak >= 2) 1 else 0)
+                    },
+                    "id = ?",
+                    arrayOf(question.id),
+                )
+                writableDatabase.setTransactionSuccessful()
+            } finally {
+                writableDatabase.endTransaction()
+            }
+    }
         }
 
     private fun AcademicDocument.toValues() = ContentValues().apply {
@@ -471,4 +630,80 @@ internal class PocketAcademicDatabase(context: Context) :
         importedAt = getLong(getColumnIndexOrThrow("imported_at")),
         selected = getInt(getColumnIndexOrThrow("selected")) == 1,
     )
+
+    private fun android.database.Cursor.toStudyQuestion() = StudyQuestion(
+        id = getString(0),
+        prompt = getString(1),
+        answer = getString(2),
+        documentId = getString(3),
+        documentName = getString(4),
+        pageStart = getInt(5),
+        pageEnd = getInt(6),
+        sourceText = getString(7),
+        correctStreak = getInt(8),
+        mastered = getInt(9) != 0,
+        createdAt = getLong(10),
+    )
+
+    private fun createDocumentTables(db: SQLiteDatabase) {
+        db.execSQL(
+            """CREATE TABLE documents (
+                id TEXT PRIMARY KEY NOT NULL,
+                name TEXT NOT NULL,
+                mime_type TEXT NOT NULL,
+                bytes INTEGER NOT NULL,
+                imported_at INTEGER NOT NULL
+            )""",
+        )
+        db.execSQL(
+            """CREATE TABLE document_chunks (
+                id TEXT PRIMARY KEY NOT NULL,
+                document_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+                page_start INTEGER NOT NULL,
+                page_end INTEGER NOT NULL,
+                content TEXT NOT NULL
+            )""",
+        )
+        db.execSQL("CREATE INDEX document_chunk_document ON document_chunks(document_id)")
+    }
+
+    private fun createMathTable(db: SQLiteDatabase) {
+        db.execSQL(
+            """CREATE TABLE math_verifications (
+                id TEXT PRIMARY KEY NOT NULL,
+                expression TEXT NOT NULL,
+                claimed_answer TEXT,
+                computed_answer TEXT NOT NULL,
+                is_correct INTEGER NOT NULL,
+                created_at INTEGER NOT NULL
+            )""",
+        )
+    }
+
+    private fun createStudyTables(db: SQLiteDatabase) {
+        db.execSQL(
+            """CREATE TABLE study_questions (
+                id TEXT PRIMARY KEY NOT NULL,
+                prompt TEXT NOT NULL,
+                answer TEXT NOT NULL,
+                document_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+                page_start INTEGER NOT NULL,
+                page_end INTEGER NOT NULL,
+                source_text TEXT NOT NULL,
+                correct_streak INTEGER NOT NULL DEFAULT 0,
+                mastered INTEGER NOT NULL DEFAULT 0,
+                created_at INTEGER NOT NULL
+            )""",
+        )
+        db.execSQL(
+            """CREATE TABLE question_attempts (
+                id TEXT PRIMARY KEY NOT NULL,
+                question_id TEXT NOT NULL REFERENCES study_questions(id) ON DELETE CASCADE,
+                answer TEXT NOT NULL,
+                is_correct INTEGER NOT NULL,
+                created_at INTEGER NOT NULL
+            )""",
+        )
+        db.execSQL("CREATE INDEX question_attempt_question ON question_attempts(question_id, created_at)")
+    }
 }
