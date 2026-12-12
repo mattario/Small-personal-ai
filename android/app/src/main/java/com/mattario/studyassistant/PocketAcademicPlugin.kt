@@ -712,7 +712,7 @@ class PocketAcademicPlugin : Plugin() {
     private companion object {
         const val MAX_PROMPT_CHARS = 8_000
         const val MAX_TITLE_CHARS = 60
-        const val MAX_RESPONSE_TOKENS = 256
+        const val MAX_RESPONSE_TOKENS = 128
         const val HISTORY_LIMIT = 12
         const val DISK_RESERVE_BYTES = 64L * 1024 * 1024
         const val MAX_DOCUMENT_BYTES = 30 * 1024 * 1024
