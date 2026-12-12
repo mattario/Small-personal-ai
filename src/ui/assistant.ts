@@ -37,6 +37,22 @@ export async function renderAssistant(root: HTMLElement) {
           ? '<p>Model loaded in memory. Loading uses CPU only and may be slow on older phones.</p><button id="unload-model">Unload model</button>'
           : '<p>Import a compatible GGUF model and load it before chatting. The app never downloads a model.</p>'}
       </section>
+
+
+      <section>
+        <h2>Conversations</h2>
+        <button id="new-conversation">New conversation</button>
+        <div>${state.conversations.map((conversation) =>
+          `<button data-conversation="${escapeHtml(conversation.id)}" ${conversation.id === activeConversationId ? 'aria-current="true"' : ''}>
+            ${escapeHtml(conversation.title)}
+          </button>`).join('')}</div>
+        <div id="messages">${messageList(messages)}</div>
+        <form id="chat-form">
+          <textarea name="prompt" maxlength="8000" placeholder="Ask an academic question" required></textarea>
+          <button ${state.loadedModelId ? '' : 'disabled'}>Send</button>
+        </form>
+        <p>Indexed document excerpts are included when relevant. Review citations in the answer; retrieval is local and may be incomplete.</p>
+      </section>
       <section>
         <h2>Local documents</h2>
         <button id="import-document">Import PDF, DOCX, or text</button>
@@ -98,20 +114,7 @@ export async function renderAssistant(root: HTMLElement) {
         </form>
         ${studyQuestionList(state)}
       </section>
-      <section>
-        <h2>Conversations</h2>
-        <button id="new-conversation">New conversation</button>
-        <div>${state.conversations.map((conversation) =>
-          `<button data-conversation="${escapeHtml(conversation.id)}" ${conversation.id === activeConversationId ? 'aria-current="true"' : ''}>
-            ${escapeHtml(conversation.title)}
-          </button>`).join('')}</div>
-        <div id="messages">${messageList(messages)}</div>
-        <form id="chat-form">
-          <textarea name="prompt" maxlength="8000" placeholder="Ask an academic question" required></textarea>
-          <button ${state.loadedModelId ? '' : 'disabled'}>Send</button>
-        </form>
-        <p>Indexed document excerpts are included when relevant. Review citations in the answer; retrieval is local and may be incomplete.</p>
-      </section>`
+`
 
     root.querySelector('#import-document')?.addEventListener('click', () =>
       act(async () => { await plugin.importDocument(); notice = 'Document extracted and indexed locally.' }))
