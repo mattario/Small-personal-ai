@@ -1,6 +1,7 @@
 package com.mattario.studyassistant
 
 import android.content.Context
+import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.text.PDFTextStripper
 import java.io.ByteArrayInputStream
@@ -14,6 +15,7 @@ internal data class ExtractedPage(
 
 internal object DocumentExtractor {
     fun extractPdf(context: Context, bytes: ByteArray): List<ExtractedPage> {
+        PDFBoxResourceLoader.init(context.applicationContext)
         return PDDocument.load(ByteArrayInputStream(bytes)).use { document ->
             val pages = mutableListOf<ExtractedPage>()
             for (pageNumber in 1..document.numberOfPages) {
