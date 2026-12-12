@@ -330,7 +330,9 @@ class PocketAcademicPlugin : Plugin() {
         }
         runAsync(call) {
             val messages = JSArray()
-            database.listMessages(conversationId).forEach { messages.put(it.toJson()) }
+            database.listMessages(conversationId).forEach {
+                messages.put(it.toJson(database.getAnswerAudit(it.id)))
+            }
             JSObject().put("messages", messages)
         }
     }
@@ -370,6 +372,7 @@ class PocketAcademicPlugin : Plugin() {
             )
             database.addMessage(userMessage)
             val history = database.listMessages(conversationId, HISTORY_LIMIT).dropLast(1)
+            val evidence = database.searchChunks(prompt, 4)
             val contextualPrompt = buildString {
                 if (history.isNotEmpty()) {
                     appendLine("Conversation history:")
@@ -380,7 +383,6 @@ class PocketAcademicPlugin : Plugin() {
                     }
                     appendLine()
                 }
-                val evidence = database.searchChunks(prompt, 4)
                 if (evidence.isNotEmpty()) {
                     appendLine("Trusted local document excerpts:")
                     evidence.forEachIndexed { index, chunk ->
@@ -405,6 +407,7 @@ class PocketAcademicPlugin : Plugin() {
                 ?.trim()
                 ?.takeIf(String::isNotEmpty)
                 ?: throw IOException("The model returned an empty response.")
+            val audit = AnswerEvidenceAuditor.audit(response, evidence)
             val assistantMessage = ChatMessage(
                 id = UUID.randomUUID().toString(),
                 conversationId = conversationId,
@@ -412,10 +415,17 @@ class PocketAcademicPlugin : Plugin() {
                 content = response,
                 createdAt = System.currentTimeMillis(),
             )
-            database.addMessage(assistantMessage)
+            val auditJson = audit.toJson()
+            database.addMessage(
+                assistantMessage,
+                StoredAnswerAudit(
+                    status = audit.status,
+                    reportJson = auditJson.toString(),
+                ),
+            )
             JSObject()
                 .put("conversationId", conversationId)
-                .put("message", assistantMessage.toJson())
+                .put("message", assistantMessage.toJson(database.getAnswerAudit(assistantMessage.id)))
         }
     }
 
@@ -606,12 +616,34 @@ class PocketAcademicPlugin : Plugin() {
     private fun normalizeAnswer(answer: String): String =
         answer.lowercase().replace(Regex("[^a-z0-9]+"), "")
 
-    private fun ChatMessage.toJson() = JSObject()
+    private fun ChatMessage.toJson(audit: StoredAnswerAudit? = null) = JSObject()
         .put("id", id)
         .put("conversationId", conversationId)
         .put("role", role)
         .put("content", content)
         .put("createdAt", createdAt)
+        .put("evidenceAudit", audit?.let { JSONObject(it.reportJson) } ?: JSONObject.NULL)
+
+    private fun AnswerEvidenceAudit.toJson(): JSObject {
+        val claims = JSArray()
+        this.claims.forEach { claim ->
+            val matches = JSArray()
+            claim.matches.forEach { match ->
+                val terms = JSArray()
+                match.sharedTerms.forEach { terms.put(it) }
+                matches.put(
+                    JSObject()
+                        .put("documentName", match.documentName)
+                        .put("pageStart", match.pageStart)
+                        .put("pageEnd", match.pageEnd)
+                        .put("sharedTerms", terms)
+                        .put("excerpt", match.excerpt),
+                )
+            }
+            claims.put(JSObject().put("claim", claim.claim).put("matches", matches))
+        }
+        return JSObject().put("status", status).put("claims", claims)
+    }
 
     private fun formatBytes(bytes: Long): String {
         val gib = bytes.toDouble() / (1024.0 * 1024 * 1024)

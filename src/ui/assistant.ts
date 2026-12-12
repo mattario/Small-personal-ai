@@ -245,7 +245,31 @@ function studyQuestionList(state: AssistantState) {
 function messageList(messages: ChatMessage[]) {
   return messages.map((message) => `
     <article><strong>${message.role === 'user' ? 'You' : 'Local model'}</strong>
-    <p>${escapeHtml(message.content)}</p></article>`).join('')
+    <p>${escapeHtml(message.content)}</p>
+    ${message.evidenceAudit ? evidenceAuditView(message.evidenceAudit) : ''}
+    </article>`).join('')
+}
+
+function evidenceAuditView(audit: NonNullable<ChatMessage['evidenceAudit']>) {
+  const status = {
+    no_evidence: 'No local excerpts were retrieved for this answer.',
+    no_assessable_claims: 'No factual claims could be assessed.',
+    no_lexical_matches: 'No lexical matches were found in retrieved excerpts.',
+    partial_lexical_matches: 'Some claims have possible lexical matches.',
+    lexical_matches_found: 'Claims have possible lexical matches.',
+  }[audit.status]
+  const claims = audit.claims.length
+    ? `<ul>${audit.claims.map((claim) => `
+        <li><p>${escapeHtml(claim.claim)}</p>
+          ${claim.matches.length
+            ? claim.matches.map((match) => `
+              <blockquote>${escapeHtml(match.excerpt)}</blockquote>
+              <small>Possible source: ${escapeHtml(match.documentName)}, page${match.pageStart === match.pageEnd ? '' : 's'} ${match.pageStart}${match.pageStart === match.pageEnd ? '' : `–${match.pageEnd}`}. Shared terms: ${escapeHtml(match.sharedTerms.join(', '))}.</small>`).join('')
+            : '<small>No lexical match found in retrieved excerpts.</small>'}
+        </li>`).join('')}</ul>`
+    : ''
+  return `<aside><strong>Evidence review: ${status}</strong>${claims}
+    <small>Lexical overlap only—not semantic or correctness verification. Review the source passage yourself.</small></aside>`
 }
 
 function formatBytes(bytes: number) {

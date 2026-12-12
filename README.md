@@ -28,9 +28,14 @@ statistics. On Android, it also provides a local GGUF chat runtime.
   is local.
 
 Independent verification of free-form natural-language answers against trusted
-documents and OCR for scanned PDFs are **not implemented**.
+documents is **not implemented**. Assistant responses now include a persisted,
+local lexical-overlap report against the exact excerpts retrieved for that
+answer. The report shows possible matching passages per claim, but does not
+verify that a passage supports or contradicts a claim; it is not an independent
+fact-check. Answers with no matching excerpts should be reviewed manually. OCR
+for scanned PDFs is also **not implemented**.
 The model has not been retrained on user data; chat history is not model memory.
-Do not treat generated answers as verified or cited.
+Do not treat generated answers or the lexical-overlap report as verified facts.
 
 ## Development
 

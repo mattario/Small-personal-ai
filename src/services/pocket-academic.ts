@@ -20,6 +20,30 @@ export interface ChatMessage {
   role: 'user' | 'assistant'
   content: string
   createdAt: number
+  evidenceAudit: AnswerEvidenceAudit | null
+}
+
+export interface AnswerEvidenceAudit {
+  status:
+    | 'no_evidence'
+    | 'no_assessable_claims'
+    | 'no_lexical_matches'
+    | 'partial_lexical_matches'
+    | 'lexical_matches_found'
+  claims: AnswerEvidenceClaim[]
+}
+
+export interface AnswerEvidenceClaim {
+  claim: string
+  matches: AnswerEvidenceMatch[]
+}
+
+export interface AnswerEvidenceMatch {
+  documentName: string
+  pageStart: number
+  pageEnd: number
+  sharedTerms: string[]
+  excerpt: string
 }
 
 export interface AcademicDocument {
