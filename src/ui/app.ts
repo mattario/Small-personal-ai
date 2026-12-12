@@ -1,0 +1,50 @@
+import { renderNotes } from './notes'
+import { renderTest } from './test'
+import { renderMistakes } from './mistakes'
+import { renderStats } from './stats'
+import { exportBackup, importBackup } from '../services/backup'
+
+type Screen = 'notes' | 'test' | 'mistakes' | 'stats'
+
+export function renderApp(root: HTMLDivElement) {
+  let screen: Screen = 'notes'
+  const render = () => {
+    root.innerHTML = `
+      <header><h1>Study Assistant</h1></header>
+      <nav>${(['notes', 'test', 'mistakes', 'stats'] as Screen[])
+        .map((name) => `<button data-screen="${name}" class="${screen === name ? 'active' : ''}">${name}</button>`).join('')}
+        <button id="export">Export</button><button id="import">Import</button>
+        <input id="import-file" type="file" accept="application/json" hidden>
+      </nav><main id="screen"></main>`
+    root.querySelectorAll<HTMLButtonElement>('[data-screen]').forEach((button) =>
+      button.onclick = () => { screen = button.dataset.screen as Screen; render() })
+    root.querySelector('#export')!.addEventListener('click', exportJson)
+    root.querySelector('#import')!.addEventListener('click', () =>
+      (root.querySelector('#import-file') as HTMLInputElement).click())
+    root.querySelector('#import-file')!.addEventListener('change', importJson)
+    const screenRoot = root.querySelector('#screen') as HTMLElement
+    if (screen === 'notes') renderNotes(screenRoot, render)
+    if (screen === 'test') renderTest(screenRoot)
+    if (screen === 'mistakes') renderMistakes(screenRoot)
+    if (screen === 'stats') renderStats(screenRoot)
+  }
+  render()
+}
+
+async function exportJson() {
+  const data = await exportBackup()
+  const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }))
+  const link = document.createElement('a')
+  link.href = url
+  link.download = `study-backup-${new Date().toISOString().slice(0, 10)}.json`
+  link.click()
+  URL.revokeObjectURL(url)
+}
+
+async function importJson(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  if (!file) return
+  await importBackup(JSON.parse(await file.text()))
+  window.location.reload()
+}
