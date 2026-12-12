@@ -1,0 +1,359 @@
+package com.mattario.studyassistant
+
+import android.app.Activity
+import android.app.ActivityManager
+import android.content.Intent
+import android.database.Cursor
+import android.net.Uri
+import android.os.StatFs
+import android.provider.OpenableColumns
+import androidx.activity.result.ActivityResult
+import com.getcapacitor.JSArray
+import com.getcapacitor.JSObject
+import com.getcapacitor.Plugin
+import com.getcapacitor.PluginCall
+import com.getcapacitor.PluginMethod
+import com.getcapacitor.annotation.ActivityCallback
+import com.getcapacitor.annotation.CapacitorPlugin
+import java.io.File
+import java.io.FileOutputStream
+import java.io.IOException
+import java.util.UUID
+import java.util.concurrent.Executors
+import org.json.JSONObject
+
+@CapacitorPlugin(name = "PocketAcademic")
+class PocketAcademicPlugin : Plugin() {
+    private val worker = Executors.newSingleThreadExecutor()
+    private val database by lazy { PocketAcademicDatabase(getContext().applicationContext) }
+
+    @Volatile
+    private var loadedModelId: String? = null
+
+    @PluginMethod
+    fun getState(call: PluginCall) = runAsync(call) {
+        val models = JSArray()
+        database.listModels().forEach { models.put(it.toJson()) }
+        val conversations = JSArray()
+        database.listConversations().forEach { conversations.put(it.toJson()) }
+        JSObject()
+            .put("models", models)
+            .put("conversations", conversations)
+            .put("loadedModelId", loadedModelId ?: JSONObject.NULL)
+    }
+
+    @PluginMethod
+    fun importModel(call: PluginCall) {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "*/*"
+            putExtra(
+                Intent.EXTRA_MIME_TYPES,
+                arrayOf("application/octet-stream", "application/x-gguf", "application/gguf"),
+            )
+        }
+        startActivityForResult(call, intent, "handleModelPicked")
+    }
+
+    @ActivityCallback
+    private fun handleModelPicked(call: PluginCall, result: ActivityResult) {
+        if (result.resultCode != Activity.RESULT_OK) {
+            call.reject("Model selection was cancelled.")
+            return
+        }
+        val uri = result.data?.data
+        if (uri == null) {
+            call.reject("The selected file could not be opened.")
+            return
+        }
+        runAsync(call) { importModelFile(uri).toJson() }
+    }
+
+    @PluginMethod
+    fun loadModel(call: PluginCall) {
+        val modelId = call.getString("modelId")?.trim().orEmpty()
+        if (modelId.isEmpty()) {
+            call.reject("Choose an imported GGUF model first.")
+            return
+        }
+        runAsync(call) {
+            val model = database.getModel(modelId)
+                ?: throw IOException("The selected model is no longer available.")
+            val file = File(model.path)
+            if (!file.isFile || file.length() != model.bytes) {
+                throw IOException("The local model file is missing or damaged; remove and re-import it.")
+            }
+            val memory = getContext().getSystemService(ActivityManager::class.java)
+            val memoryInfo = ActivityManager.MemoryInfo().also(memory::getMemoryInfo)
+            val requiredBytes = ModelMemoryPolicy.estimatedRequiredBytes(model.bytes)
+            if (memoryInfo.availMem < requiredBytes) {
+                throw IOException(
+                    "Not enough available RAM for this model. Estimated need: " +
+                        "${formatBytes(requiredBytes)}; currently available: ${formatBytes(memoryInfo.availMem)}.",
+                )
+            }
+            val threads = ModelMemoryPolicy.recommendedThreads(Runtime.getRuntime().availableProcessors())
+            LlamaNative.nativeLoadModel(file.absolutePath, threads)
+            database.selectModel(model.id)
+            loadedModelId = model.id
+            JSObject()
+                .put("modelId", model.id)
+                .put("name", model.name)
+                .put("contextTokens", ModelMemoryPolicy.CONTEXT_TOKENS)
+                .put("threads", threads)
+                .put("estimatedRamBytes", requiredBytes)
+        }
+    }
+
+    @PluginMethod
+    fun unloadModel(call: PluginCall) = runAsync(call) {
+        LlamaNative.nativeUnloadModel()
+        loadedModelId = null
+        JSObject().put("loadedModelId", JSONObject.NULL)
+    }
+
+    @PluginMethod
+    fun deleteModel(call: PluginCall) {
+        val modelId = call.getString("modelId")?.trim().orEmpty()
+        if (modelId.isEmpty()) {
+            call.reject("Choose a model to remove.")
+            return
+        }
+        runAsync(call) {
+            val model = database.getModel(modelId)
+                ?: throw IOException("The selected model is no longer available.")
+            if (loadedModelId == modelId) {
+                LlamaNative.nativeUnloadModel()
+                loadedModelId = null
+            }
+            val file = File(model.path)
+            if (file.exists() && !file.delete()) {
+                throw IOException("Could not remove the model file from app storage.")
+            }
+            database.deleteModel(modelId)
+            JSObject().put("deletedModelId", modelId)
+        }
+    }
+
+    @PluginMethod
+    fun createConversation(call: PluginCall) = runAsync(call) {
+        val id = UUID.randomUUID().toString()
+        val now = System.currentTimeMillis()
+        database.createConversation(id, "New conversation", now)
+        JSObject()
+            .put("id", id)
+            .put("title", "New conversation")
+            .put("updatedAt", now)
+    }
+
+    @PluginMethod
+    fun getMessages(call: PluginCall) {
+        val conversationId = call.getString("conversationId")?.trim().orEmpty()
+        if (conversationId.isEmpty()) {
+            call.reject("Choose a conversation first.")
+            return
+        }
+        runAsync(call) {
+            val messages = JSArray()
+            database.listMessages(conversationId).forEach { messages.put(it.toJson()) }
+            JSObject().put("messages", messages)
+        }
+    }
+
+    @PluginMethod
+    fun sendMessage(call: PluginCall) {
+        val prompt = call.getString("prompt")?.trim().orEmpty()
+        if (prompt.isEmpty()) {
+            call.reject("Enter a question before sending.")
+            return
+        }
+        if (prompt.length > MAX_PROMPT_CHARS) {
+            call.reject("Keep each message under $MAX_PROMPT_CHARS characters for mobile inference.")
+            return
+        }
+        if (loadedModelId == null) {
+            call.reject("Import and load a local GGUF model before sending a question.")
+            return
+        }
+
+        runAsync(call) {
+            val conversationId = call.getString("conversationId")
+                ?.takeIf(String::isNotBlank)
+                ?: UUID.randomUUID().toString().also {
+                    database.createConversation(
+                        it,
+                        prompt.take(MAX_TITLE_CHARS),
+                        System.currentTimeMillis(),
+                    )
+                }
+            val userMessage = ChatMessage(
+                id = UUID.randomUUID().toString(),
+                conversationId = conversationId,
+                role = "user",
+                content = prompt,
+                createdAt = System.currentTimeMillis(),
+            )
+            database.addMessage(userMessage)
+            val history = database.listMessages(conversationId, HISTORY_LIMIT).dropLast(1)
+            val contextualPrompt = buildString {
+                if (history.isNotEmpty()) {
+                    appendLine("Conversation history:")
+                    history.forEach { message ->
+                        append(message.role.replaceFirstChar(Char::uppercase))
+                        append(": ")
+                        appendLine(message.content)
+                    }
+                    appendLine()
+                }
+                append("Current question: ")
+                append(prompt)
+            }
+            val response = LlamaNative.nativeGenerate(contextualPrompt, MAX_RESPONSE_TOKENS)
+                ?.trim()
+                ?.takeIf(String::isNotEmpty)
+                ?: throw IOException("The model returned an empty response.")
+            val assistantMessage = ChatMessage(
+                id = UUID.randomUUID().toString(),
+                conversationId = conversationId,
+                role = "assistant",
+                content = response,
+                createdAt = System.currentTimeMillis(),
+            )
+            database.addMessage(assistantMessage)
+            JSObject()
+                .put("conversationId", conversationId)
+                .put("message", assistantMessage.toJson())
+        }
+    }
+
+    override fun handleOnDestroy() {
+        worker.execute {
+            LlamaNative.nativeUnloadModel()
+            loadedModelId = null
+            database.close()
+        }
+        worker.shutdown()
+        super.handleOnDestroy()
+    }
+
+    private fun importModelFile(uri: Uri): LocalModel {
+        val resolver = getContext().contentResolver
+        val metadata = resolver.query(
+            uri,
+            arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE),
+            null,
+            null,
+            null,
+        ).use { cursor -> cursor?.readModelMetadata() }
+        val name = metadata?.first?.takeIf(String::isNotBlank) ?: "local-model.gguf"
+        if (!name.endsWith(".gguf", ignoreCase = true)) {
+            throw IOException("Choose a GGUF model file. No model is downloaded by the app.")
+        }
+        val expectedBytes = metadata?.second ?: -1L
+        val modelDirectory = File(getContext().filesDir, "models")
+        if (!modelDirectory.exists() && !modelDirectory.mkdirs()) {
+            throw IOException("Could not create private model storage.")
+        }
+        val initialFreeBytes = StatFs(modelDirectory.absolutePath).availableBytes
+        if (expectedBytes > 0 && expectedBytes + DISK_RESERVE_BYTES > initialFreeBytes) {
+            throw IOException("Not enough app storage to import this model.")
+        }
+
+        val id = UUID.randomUUID().toString()
+        val temporaryFile = File(modelDirectory, "$id.gguf.part")
+        val modelFile = File(modelDirectory, "$id.gguf")
+        var copiedBytes = 0L
+        try {
+            val input = resolver.openInputStream(uri)
+                ?: throw IOException("Android could not read the selected model.")
+            input.use { source ->
+                FileOutputStream(temporaryFile).use { destination ->
+                    val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                    while (true) {
+                        val count = source.read(buffer)
+                        if (count < 0) break
+                        copiedBytes += count
+                        if (copiedBytes + DISK_RESERVE_BYTES > initialFreeBytes) {
+                            throw IOException("Model import stopped: insufficient app storage.")
+                        }
+                        destination.write(buffer, 0, count)
+                    }
+                    destination.fd.sync()
+                }
+            }
+            if (copiedBytes == 0L || (expectedBytes > 0 && copiedBytes != expectedBytes)) {
+                throw IOException("The selected model file is empty or incomplete.")
+            }
+            if (!temporaryFile.renameTo(modelFile)) {
+                throw IOException("Could not finalize the imported model file.")
+            }
+            val model = LocalModel(
+                id = id,
+                name = name,
+                path = modelFile.absolutePath,
+                bytes = copiedBytes,
+                importedAt = System.currentTimeMillis(),
+                selected = false,
+            )
+            database.insertModel(model)
+            return model
+        } catch (error: Exception) {
+            temporaryFile.delete()
+            modelFile.delete()
+            throw error
+        }
+    }
+
+    private fun runAsync(call: PluginCall, task: () -> JSObject) {
+        worker.execute {
+            try {
+                val value = task()
+                getActivity().runOnUiThread { call.resolve(value) }
+            } catch (error: Exception) {
+                val message = error.message ?: "Offline operation failed."
+                getActivity().runOnUiThread { call.reject(message) }
+            }
+        }
+    }
+
+    private fun Cursor.readModelMetadata(): Pair<String?, Long?> {
+        if (!moveToFirst()) return null to null
+        val nameIndex = getColumnIndex(OpenableColumns.DISPLAY_NAME)
+        val sizeIndex = getColumnIndex(OpenableColumns.SIZE)
+        val name = if (nameIndex >= 0) getString(nameIndex) else null
+        val size = if (sizeIndex >= 0 && !isNull(sizeIndex)) getLong(sizeIndex) else null
+        return name to size
+    }
+
+    private fun LocalModel.toJson() = JSObject()
+        .put("id", id)
+        .put("name", name)
+        .put("bytes", bytes)
+        .put("importedAt", importedAt)
+        .put("selected", selected)
+
+    private fun Conversation.toJson() = JSObject()
+        .put("id", id)
+        .put("title", title)
+        .put("updatedAt", updatedAt)
+
+    private fun ChatMessage.toJson() = JSObject()
+        .put("id", id)
+        .put("conversationId", conversationId)
+        .put("role", role)
+        .put("content", content)
+        .put("createdAt", createdAt)
+
+    private fun formatBytes(bytes: Long): String {
+        val gib = bytes.toDouble() / (1024.0 * 1024 * 1024)
+        return String.format("%.1f GiB", gib)
+    }
+
+    private companion object {
+        const val MAX_PROMPT_CHARS = 8_000
+        const val MAX_TITLE_CHARS = 60
+        const val MAX_RESPONSE_TOKENS = 256
+        const val HISTORY_LIMIT = 12
+        const val DISK_RESERVE_BYTES = 64L * 1024 * 1024
+    }
+}

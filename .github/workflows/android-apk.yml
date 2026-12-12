@@ -23,9 +23,13 @@ jobs:
         with:
           packages: platform-tools
       - name: Install Android SDK packages
-        run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
+        run: sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;27.2.12479018" "cmake;3.22.1"
       - run: npm ci
-      - run: npm run android:apk
+      - run: npm run android:sync
+      - run: ./gradlew testDebugUnitTest
+        working-directory: android
+      - run: ./gradlew assembleDebug
+        working-directory: android
       - uses: actions/upload-artifact@v4
         with:
           name: study-assistant-debug-apk

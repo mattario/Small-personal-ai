@@ -1,6 +1,26 @@
-# Study Assistant
+# Pocket Academic
 
-An offline-first study app for notes, self-tests, mistake retesting, and basic statistics.
+An offline-first study app for notes, self-tests, mistake retesting, and basic
+statistics. On Android, it also provides a local GGUF chat runtime.
+
+## Current Android capabilities
+
+- ARM64-only Android build (minimum Android 8.0 / API 26); inference uses llama.cpp
+  on CPU with a 2,048-token context and up to four threads.
+- Import a compatible GGUF model from device storage. Models are not bundled or
+  downloaded. The app copies imported models into private storage and checks
+  available RAM before loading; the estimate is approximate, and large models
+  may still exceed a device's practical memory.
+- Chat history and model metadata persist in a local SQLite database. The
+  existing notes, quizzes, mistakes, and stats continue to use IndexedDB.
+- Android inference does not require a cloud API or network connection. The
+  llama.cpp source is fetched during an Android build; model inference itself
+  is local.
+
+Document extraction/indexing and retrieval, source-based answer verification,
+deterministic math verification, and AI-generated tests are **not implemented**.
+The model has not been retrained on user data; chat history is not model memory.
+Do not treat generated answers as verified or cited.
 
 ## Development
 
@@ -25,4 +45,5 @@ npm run android:apk
 
 The APK is written to `android/app/build/outputs/apk/debug/app-debug.apk`.
 GitHub Actions also builds the debug APK on pushes and pull requests; download
-it from the workflow run's `study-assistant-debug-apk` artifact.
+it from the workflow run's `study-assistant-debug-apk` artifact. The Android
+build requires the Android SDK, NDK 27.2.12479018, CMake 3.22.1, and Java 21.
