@@ -260,7 +260,8 @@ export async function renderAssistant(root: HTMLElement) {
   }
 
   const act = async (operation: () => Promise<void>) => {
-    notice = 'Working offline…'
+    notice = 'Working offline… The local model is generating; this may take a little time on CPU.'
+    await renderSafely()
     try {
       await operation()
     } catch (error) {
