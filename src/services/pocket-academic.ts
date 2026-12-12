@@ -122,6 +122,16 @@ export interface PocketAcademicPlugin {
     probability: number
     result: number
   }>
+  calculateFinance(options: {
+    operation: 'futureValue' | 'presentValue' | 'periodicPayment' | 'netPresentValue'
+    amount: number
+    periodicRate: number
+    periods: number
+    cashFlows: string
+  }): Promise<{
+    operation: 'futureValue' | 'presentValue' | 'periodicPayment' | 'netPresentValue'
+    result: number
+  }>
   generateStudyQuestions(options: { topic: string }): Promise<{ questions: StudyQuestion[] }>
   submitStudyAnswer(options: {
     questionId: string

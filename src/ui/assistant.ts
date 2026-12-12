@@ -70,6 +70,27 @@ export async function renderAssistant(root: HTMLElement) {
         <p>Assumes independent trials with the same success probability. Supports binomial exact and cumulative probabilities for up to 1,000 trials.</p>
       </section>
       <section>
+        <h2>Finance: time value of money</h2>
+        <form id="finance-form">
+          <label>Calculation
+            <select name="operation">
+              <option value="futureValue">Future value</option>
+              <option value="presentValue">Present value</option>
+              <option value="periodicPayment">Loan payment per period</option>
+              <option value="netPresentValue">Net present value</option>
+            </select>
+          </label>
+          <label>Amount / principal<input name="amount" type="number" step="any" value="1000" required></label>
+          <label>Rate per period (%)<input name="periodicRate" type="number" step="any" value="5" required></label>
+          <label>Number of periods<input name="periods" type="number" min="1" max="10000" value="12" required></label>
+          <label>NPV cash flows (semicolon-separated; first is today)
+            <input name="cashFlows" placeholder="-1000; 600; 600" value="-1000; 600; 600">
+          </label>
+          <button>Calculate finance result</button>
+        </form>
+        <p>Uses a constant rate per period. Loan payments assume equal end-of-period payments; NPV treats the first cash flow as time zero. This calculator does not provide financial advice.</p>
+      </section>
+      <section>
         <h2>Source study questions</h2>
         <form id="generate-question-form">
           <input name="topic" placeholder="Topic or leave blank for all documents">
@@ -138,6 +159,24 @@ export async function renderAssistant(root: HTMLElement) {
           ? `P(X = ${result.successes})`
           : `P(X ≤ ${result.successes})`
         notice = `${eventText} = ${(result.result * 100).toFixed(4)}%`
+      })
+    })
+    root.querySelector('#finance-form')?.addEventListener('submit', (event) => {
+      event.preventDefault()
+      const data = new FormData(event.currentTarget as HTMLFormElement)
+      void act(async () => {
+        const result = await plugin.calculateFinance({
+          operation: data.get('operation') as
+            | 'futureValue'
+            | 'presentValue'
+            | 'periodicPayment'
+            | 'netPresentValue',
+          amount: Number(data.get('amount')),
+          periodicRate: Number(data.get('periodicRate')) / 100,
+          periods: Number(data.get('periods')),
+          cashFlows: String(data.get('cashFlows') ?? ''),
+        })
+        notice = `${result.operation}: ${result.result.toFixed(2)}`
       })
     })
     root.querySelector('#generate-question-form')?.addEventListener('submit', (event) => {
