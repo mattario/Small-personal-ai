@@ -1,5 +1,5 @@
 {
-  "name": "app",
+  "name": "study-assistant",
   "private": true,
   "version": "0.0.0",
   "type": "module",
@@ -7,15 +7,20 @@
     "dev": "vite",
     "build": "tsc && vite build",
     "preview": "vite preview",
-    "test": "vitest run"
+    "test": "vitest run",
+    "android:sync": "npm run build && cap sync android",
+    "android:apk": "npm run android:sync && cd android && ./gradlew assembleDebug"
   },
   "devDependencies": {
+    "@capacitor/cli": "^9.2.0",
     "fake-indexeddb": "^6.2.9",
     "typescript": "~7.0.2",
     "vite": "^8.4.0",
     "vitest": "^5.1.2"
   },
   "dependencies": {
+    "@capacitor/android": "^9.2.0",
+    "@capacitor/core": "^9.2.0",
     "dexie": "^4.4.7",
     "zod": "^4.6.7"
   }
