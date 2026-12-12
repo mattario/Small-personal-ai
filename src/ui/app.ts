@@ -2,16 +2,17 @@ import { renderNotes } from './notes'
 import { renderTest } from './test'
 import { renderMistakes } from './mistakes'
 import { renderStats } from './stats'
+import { renderAssistant } from './assistant'
 import { exportBackup, importBackup } from '../services/backup'
 
-type Screen = 'notes' | 'test' | 'mistakes' | 'stats'
+type Screen = 'assistant' | 'notes' | 'test' | 'mistakes' | 'stats'
 
 export function renderApp(root: HTMLDivElement) {
-  let screen: Screen = 'notes'
+  let screen: Screen = 'assistant'
   const render = () => {
     root.innerHTML = `
-      <header><h1>Study Assistant</h1></header>
-      <nav>${(['notes', 'test', 'mistakes', 'stats'] as Screen[])
+      <header><h1>Pocket Academic</h1></header>
+      <nav>${(['assistant', 'notes', 'test', 'mistakes', 'stats'] as Screen[])
         .map((name) => `<button data-screen="${name}" class="${screen === name ? 'active' : ''}">${name}</button>`).join('')}
         <button id="export">Export</button><button id="import">Import</button>
         <input id="import-file" type="file" accept="application/json" hidden>
@@ -23,6 +24,7 @@ export function renderApp(root: HTMLDivElement) {
       (root.querySelector('#import-file') as HTMLInputElement).click())
     root.querySelector('#import-file')!.addEventListener('change', importJson)
     const screenRoot = root.querySelector('#screen') as HTMLElement
+    if (screen === 'assistant') renderAssistant(screenRoot)
     if (screen === 'notes') renderNotes(screenRoot, render)
     if (screen === 'test') renderTest(screenRoot)
     if (screen === 'mistakes') renderMistakes(screenRoot)

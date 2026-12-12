@@ -1,0 +1,55 @@
+import { Capacitor, registerPlugin } from '@capacitor/core'
+
+export interface LocalModel {
+  id: string
+  name: string
+  bytes: number
+  importedAt: number
+  selected: boolean
+}
+
+export interface Conversation {
+  id: string
+  title: string
+  updatedAt: number
+}
+
+export interface ChatMessage {
+  id: string
+  conversationId: string
+  role: 'user' | 'assistant'
+  content: string
+  createdAt: number
+}
+
+export interface AssistantState {
+  models: LocalModel[]
+  conversations: Conversation[]
+  loadedModelId: string | null
+}
+
+export interface PocketAcademicPlugin {
+  getState(): Promise<AssistantState>
+  importModel(): Promise<LocalModel>
+  loadModel(options: { modelId: string }): Promise<{
+    modelId: string
+    name: string
+    contextTokens: number
+    threads: number
+    estimatedRamBytes: number
+  }>
+  unloadModel(): Promise<{ loadedModelId: null }>
+  deleteModel(options: { modelId: string }): Promise<{ deletedModelId: string }>
+  createConversation(): Promise<Conversation>
+  getMessages(options: { conversationId: string }): Promise<{ messages: ChatMessage[] }>
+  sendMessage(options: { conversationId?: string; prompt: string }): Promise<{
+    conversationId: string
+    message: ChatMessage
+  }>
+}
+
+export const isAndroidApp = Capacitor.getPlatform() === 'android'
+
+export const pocketAcademic = isAndroidApp
+  ? registerPlugin<PocketAcademicPlugin>('PocketAcademic')
+  : null
