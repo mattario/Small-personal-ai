@@ -16,8 +16,8 @@ npm run build
 
 ## Android APK
 
-The Android app is built with Capacitor. Install the Android SDK and Java 21 or
-newer, then build a debug APK with:
+The Android app is built with Capacitor. Install Node.js 24, the Android SDK,
+and Java 21 or newer, then build a debug APK with:
 
 ```sh
 npm run android:apk
