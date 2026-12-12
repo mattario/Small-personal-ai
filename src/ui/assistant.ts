@@ -17,6 +17,7 @@ export async function renderAssistant(root: HTMLElement) {
 
   let activeConversationId: string | undefined
   let notice = ''
+  let selectedProvider: 'qwen' | 'gemini' = 'gemini'
 
   const render = async () => {
     const state = await plugin.getState()
@@ -48,8 +49,15 @@ export async function renderAssistant(root: HTMLElement) {
           </button>`).join('')}</div>
         <div id="messages">${messageList(messages)}</div>
         <form id="chat-form">
+          <label>AI provider
+            <select name="provider" id="chat-provider">
+              <option value="gemini" ${selectedProvider === 'gemini' ? 'selected' : ''}>Gemini (online)</option>
+              <option value="qwen" ${selectedProvider === 'qwen' ? 'selected' : ''}>Qwen (offline)</option>
+            </select>
+          </label>
+          <p>Gemini requires internet. Qwen runs locally and requires a loaded GGUF model.</p>
           <textarea name="prompt" maxlength="8000" placeholder="Ask an academic question" required></textarea>
-          <button ${state.loadedModelId ? '' : 'disabled'}>Send</button>
+          <button id="send-message" ${selectedProvider === 'qwen' && !state.loadedModelId ? 'disabled' : ''}>Send</button>
         </form>
         <p>Indexed document excerpts are included when relevant. Review citations in the answer; retrieval is local and may be incomplete.</p>
       </section>
@@ -115,6 +123,12 @@ export async function renderAssistant(root: HTMLElement) {
         ${studyQuestionList(state)}
       </section>
 `
+
+    root.querySelector('#chat-provider')?.addEventListener('change', (event) => {
+      selectedProvider = (event.currentTarget as HTMLSelectElement).value as 'qwen' | 'gemini'
+      const sendButton = root.querySelector<HTMLButtonElement>('#send-message')
+      if (sendButton) sendButton.disabled = selectedProvider === 'qwen' && !state.loadedModelId
+    })
 
     root.querySelector('#import-document')?.addEventListener('click', () =>
       act(async () => { await plugin.importDocument(); notice = 'Document extracted and indexed locally.' }))
@@ -242,6 +256,7 @@ export async function renderAssistant(root: HTMLElement) {
         const response = await plugin.sendMessage({
           conversationId: activeConversationId,
           prompt,
+          provider: selectedProvider,
         })
         activeConversationId = response.conversationId
         notice = ''
@@ -260,7 +275,7 @@ export async function renderAssistant(root: HTMLElement) {
   }
 
   const act = async (operation: () => Promise<void>) => {
-    notice = 'Working offline… The local model is generating; this may take a little time on CPU.'
+    notice = 'Generating your answer…'
     await renderSafely()
     try {
       await operation()
@@ -318,7 +333,7 @@ function studyQuestionList(state: AssistantState) {
 
 function messageList(messages: ChatMessage[]) {
   return messages.map((message) => `
-    <article><strong>${message.role === 'user' ? 'You' : 'Local model'}</strong>
+    <article><strong>${message.role === 'user' ? 'You' : 'Pocket Academic'}</strong>
     <p>${escapeHtml(message.content)}</p>
     ${message.evidenceAudit ? evidenceAuditView(message.evidenceAudit) : ''}
     </article>`).join('')

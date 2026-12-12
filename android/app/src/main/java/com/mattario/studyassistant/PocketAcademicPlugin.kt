@@ -15,6 +15,11 @@ import com.getcapacitor.PluginCall
 import com.getcapacitor.PluginMethod
 import com.getcapacitor.annotation.ActivityCallback
 import com.getcapacitor.annotation.CapacitorPlugin
+import com.google.firebase.ai.FirebaseAI
+import com.google.firebase.ai.GenerativeModel
+import com.google.firebase.ai.java.GenerativeModelFutures
+import com.google.firebase.ai.type.Content
+import com.google.firebase.ai.type.GenerativeBackend
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
@@ -399,16 +404,22 @@ class PocketAcademicPlugin : Plugin() {
     @PluginMethod
     fun sendMessage(call: PluginCall) {
         val prompt = call.getString("prompt")?.trim().orEmpty()
+        val provider = call.getString("provider")?.trim()?.lowercase() ?: "qwen"
+
         if (prompt.isEmpty()) {
             call.reject("Enter a question before sending.")
             return
         }
         if (prompt.length > MAX_PROMPT_CHARS) {
-            call.reject("Keep each message under $MAX_PROMPT_CHARS characters for mobile inference.")
+            call.reject("Keep each message under $MAX_PROMPT_CHARS characters.")
             return
         }
-        if (loadedModelId == null) {
-            call.reject("Import and load a local GGUF model before sending a question.")
+        if (provider !in setOf("qwen", "gemini")) {
+            call.reject("Choose Gemini or Qwen.")
+            return
+        }
+        if (provider == "qwen" && loadedModelId == null) {
+            call.reject("Import and load your local Qwen model first.")
             return
         }
 
@@ -422,6 +433,7 @@ class PocketAcademicPlugin : Plugin() {
                         System.currentTimeMillis(),
                     )
                 }
+
             val userMessage = ChatMessage(
                 id = UUID.randomUUID().toString(),
                 conversationId = conversationId,
@@ -430,9 +442,13 @@ class PocketAcademicPlugin : Plugin() {
                 createdAt = System.currentTimeMillis(),
             )
             database.addMessage(userMessage)
+
             val history = database.listMessages(conversationId, HISTORY_LIMIT).dropLast(1)
             val evidence = database.searchChunks(prompt, 4)
+
             val contextualPrompt = buildString {
+                appendLine("You are Pocket Academic, a careful academic study assistant.")
+                appendLine("Explain reasoning clearly. Never invent document citations.")
                 if (history.isNotEmpty()) {
                     appendLine("Conversation history:")
                     history.forEach { message ->
@@ -456,16 +472,36 @@ class PocketAcademicPlugin : Plugin() {
                         append(": ")
                         appendLine(chunk.content.take(1_200))
                     }
-                    appendLine("Answer only from these excerpts. Cite [1], [2], and so on. If they do not contain the answer, say that no indexed evidence answers it.")
+                    appendLine("For questions about these documents, answer only from the excerpts. Cite [1], [2], etc. If they do not answer the question, say so.")
                     appendLine()
                 }
                 append("Current question: ")
                 append(prompt)
             }
-            val response = LlamaNative.nativeGenerate(contextualPrompt, MAX_RESPONSE_TOKENS)
-                ?.trim()
-                ?.takeIf(String::isNotEmpty)
-                ?: throw IOException("The model returned an empty response.")
+
+            val response = when (provider) {
+                "qwen" -> LlamaNative.nativeGenerate(
+                    contextualPrompt,
+                    MAX_RESPONSE_TOKENS,
+                )?.trim()?.takeIf(String::isNotEmpty)
+                    ?: throw IOException("The local model returned an empty response.")
+
+                "gemini" -> {
+                    val firebaseModel: GenerativeModel =
+                        FirebaseAI.getInstance(GenerativeBackend.googleAI())
+                            .generativeModel(GEMINI_MODEL_NAME)
+                    val model = GenerativeModelFutures.from(firebaseModel)
+                    val content = Content.Builder()
+                        .addText(contextualPrompt)
+                        .build()
+                    model.generateContent(content).get().text?.trim()
+                        ?.takeIf(String::isNotEmpty)
+                        ?: throw IOException("Gemini returned an empty response.")
+                }
+
+                else -> throw IOException("Unknown AI provider.")
+            }
+
             val audit = AnswerEvidenceAuditor.audit(response, evidence)
             val assistantMessage = ChatMessage(
                 id = UUID.randomUUID().toString(),
@@ -710,6 +746,7 @@ class PocketAcademicPlugin : Plugin() {
     }
 
     private companion object {
+        const val GEMINI_MODEL_NAME = "gemini-4-hydrogen"
         const val MAX_PROMPT_CHARS = 8_000
         const val MAX_TITLE_CHARS = 60
         const val MAX_RESPONSE_TOKENS = 128

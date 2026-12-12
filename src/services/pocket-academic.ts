@@ -146,7 +146,7 @@ export interface PocketAcademicPlugin {
   }>
   createConversation(): Promise<Conversation>
   getMessages(options: { conversationId: string }): Promise<{ messages: ChatMessage[] }>
-  sendMessage(options: { conversationId?: string; prompt: string }): Promise<{
+  sendMessage(options: { conversationId?: string; prompt: string; provider: 'qwen' | 'gemini' }): Promise<{
     conversationId: string
     message: ChatMessage
   }>
