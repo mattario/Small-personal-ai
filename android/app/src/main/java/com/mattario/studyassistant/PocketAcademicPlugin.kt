@@ -40,11 +40,14 @@ class PocketAcademicPlugin : Plugin() {
         database.listDocuments().forEach { documents.put(it.toJson()) }
         val verifications = JSArray()
         database.listMathVerifications().forEach { verifications.put(it.toJson()) }
+        val studyQuestions = JSArray()
+        database.listStudyQuestions(true).forEach { studyQuestions.put(it.toJson()) }
         JSObject()
             .put("models", models)
             .put("conversations", conversations)
             .put("documents", documents)
             .put("mathVerifications", verifications)
+            .put("studyQuestions", studyQuestions)
             .put("loadedModelId", loadedModelId ?: JSONObject.NULL)
     }
 
@@ -109,6 +112,63 @@ class PocketAcademicPlugin : Plugin() {
                 .put("claimedAnswer", claimed)
                 .put("computedAnswer", result.value)
                 .put("isCorrect", correct)
+        }
+    }
+
+    @PluginMethod
+    fun generateStudyQuestions(call: PluginCall) {
+        val topic = call.getString("topic")?.trim().orEmpty()
+        runAsync(call) {
+            val chunks = database.searchChunks(topic, 8)
+            val sourceChunks = if (chunks.isEmpty() && topic.isNotEmpty()) {
+                database.listChunks().take(8)
+            } else {
+                chunks
+            }
+            val questions = StudyQuestionGenerator.generate(topic, sourceChunks)
+            if (questions.isEmpty()) {
+                throw IOException("No safe source-derived question could be created. Import a longer document.")
+            }
+            questions.forEach(database::insertStudyQuestion)
+            val list = JSArray()
+            database.listStudyQuestions(true).forEach { list.put(it.toJson()) }
+            JSObject().put("questions", list)
+        }
+    }
+
+    @PluginMethod
+    fun submitStudyAnswer(call: PluginCall) {
+        val questionId = call.getString("questionId")?.trim().orEmpty()
+        val answer = call.getString("answer")?.trim().orEmpty()
+        if (questionId.isEmpty()) {
+            call.reject("Choose a study question.")
+            return
+        }
+        if (answer.isEmpty()) {
+            call.reject("Enter an answer.")
+            return
+        }
+        runAsync(call) {
+            val question = database.getStudyQuestion(questionId)
+                ?: throw IOException("The study question is no longer available.")
+            val correct = normalizeAnswer(answer) == normalizeAnswer(question.answer)
+            val attempt = QuestionAttempt(
+                id = UUID.randomUUID().toString(),
+                questionId = question.id,
+                answer = answer,
+                isCorrect = correct,
+                createdAt = System.currentTimeMillis(),
+            )
+            database.recordQuestionAttempt(attempt, question)
+            val updated = database.getStudyQuestion(question.id)
+                ?: throw IOException("Could not update the study question.")
+            JSObject()
+                .put("isCorrect", correct)
+                .put("correctAnswer", question.answer)
+                .put("sourceText", question.sourceText)
+                .put("documentName", question.documentName)
+                .put("pageStart", question.pageStart)
+                .put("mastered", updated.mastered)
         }
     }
 
@@ -529,6 +589,22 @@ class PocketAcademicPlugin : Plugin() {
         .put("computedAnswer", computedAnswer)
         .put("isCorrect", isCorrect)
         .put("createdAt", createdAt)
+
+    private fun StudyQuestion.toJson() = JSObject()
+        .put("id", id)
+        .put("prompt", prompt)
+        .put("answer", answer)
+        .put("documentId", documentId)
+        .put("documentName", documentName)
+        .put("pageStart", pageStart)
+        .put("pageEnd", pageEnd)
+        .put("sourceText", sourceText)
+        .put("correctStreak", correctStreak)
+        .put("mastered", mastered)
+        .put("createdAt", createdAt)
+
+    private fun normalizeAnswer(answer: String): String =
+        answer.lowercase().replace(Regex("[^a-z0-9]+"), "")
 
     private fun ChatMessage.toJson() = JSObject()
         .put("id", id)
