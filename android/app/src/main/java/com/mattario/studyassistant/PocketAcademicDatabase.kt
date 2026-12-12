@@ -578,6 +578,7 @@ internal class PocketAcademicDatabase(context: Context) :
                     )
                 }
             }
+        }
 
     fun insertStudyQuestion(question: StudyQuestion) {
             writableDatabase.insertOrThrow(
@@ -653,7 +654,6 @@ internal class PocketAcademicDatabase(context: Context) :
                 writableDatabase.endTransaction()
             }
     }
-        }
 
     private fun AcademicDocument.toValues() = ContentValues().apply {
         put("id", id)
