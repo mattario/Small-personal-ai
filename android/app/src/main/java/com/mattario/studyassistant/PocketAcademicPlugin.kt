@@ -8,12 +8,12 @@ import android.net.Uri
 import android.os.StatFs
 import android.provider.OpenableColumns
 import androidx.activity.result.ActivityResult
-import com.getcapacitor.ActivityCallback
 import com.getcapacitor.JSArray
 import com.getcapacitor.JSObject
 import com.getcapacitor.Plugin
 import com.getcapacitor.PluginCall
 import com.getcapacitor.PluginMethod
+import com.getcapacitor.annotation.ActivityCallback
 import com.getcapacitor.annotation.CapacitorPlugin
 import java.io.File
 import java.io.FileOutputStream
