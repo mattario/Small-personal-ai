@@ -22,9 +22,18 @@ export interface ChatMessage {
   createdAt: number
 }
 
+export interface AcademicDocument {
+  id: string
+  name: string
+  mimeType: string
+  bytes: number
+  importedAt: number
+}
+
 export interface AssistantState {
   models: LocalModel[]
   conversations: Conversation[]
+  documents: AcademicDocument[]
   loadedModelId: string | null
 }
 
@@ -40,6 +49,8 @@ export interface PocketAcademicPlugin {
   }>
   unloadModel(): Promise<{ loadedModelId: null }>
   deleteModel(options: { modelId: string }): Promise<{ deletedModelId: string }>
+  importDocument(): Promise<AcademicDocument>
+  deleteDocument(options: { documentId: string }): Promise<{ deletedDocumentId: string }>
   createConversation(): Promise<Conversation>
   getMessages(options: { conversationId: string }): Promise<{ messages: ChatMessage[] }>
   sendMessage(options: { conversationId?: string; prompt: string }): Promise<{

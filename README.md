@@ -13,12 +13,16 @@ statistics. On Android, it also provides a local GGUF chat runtime.
   may still exceed a device's practical memory.
 - Chat history and model metadata persist in a local SQLite database. The
   existing notes, quizzes, mistakes, and stats continue to use IndexedDB.
+- PDF, DOCX, TXT, Markdown, and CSV documents can be imported. Text is
+  extracted locally, split into page-aware chunks, and indexed in SQLite.
+  The default chat prompt retrieves the top local excerpts and asks the model
+  to cite them. Retrieval is lexical and may miss paraphrases or scanned text.
 - Android inference does not require a cloud API or network connection. The
   llama.cpp source is fetched during an Android build; model inference itself
   is local.
 
-Document extraction/indexing and retrieval, source-based answer verification,
-deterministic math verification, and AI-generated tests are **not implemented**.
+Source-based answer verification, deterministic math verification, OCR for
+scanned PDFs, and AI-generated tests are **not implemented**.
 The model has not been retrained on user data; chat history is not model memory.
 Do not treat generated answers as verified or cited.
 
