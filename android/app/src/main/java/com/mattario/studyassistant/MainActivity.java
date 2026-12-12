@@ -1,6 +1,7 @@
 package com.mattario.studyassistant;
 
 import android.os.Bundle;
+import android.content.pm.ApplicationInfo;
 import com.google.firebase.FirebaseApp;
 import com.google.firebase.appcheck.FirebaseAppCheck;
 import com.google.firebase.appcheck.debug.DebugAppCheckProviderFactory;
@@ -16,7 +17,7 @@ public class MainActivity extends BridgeActivity {
         super.onCreate(savedInstanceState);
         FirebaseApp.initializeApp(this);
         FirebaseAppCheck appCheck = FirebaseAppCheck.getInstance();
-        if (BuildConfig.DEBUG) {
+        if ((getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
             appCheck.installAppCheckProviderFactory(
                 DebugAppCheckProviderFactory.getInstance()
             );
