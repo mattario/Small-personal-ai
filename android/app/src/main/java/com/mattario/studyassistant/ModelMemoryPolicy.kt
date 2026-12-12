@@ -10,5 +10,5 @@ internal object ModelMemoryPolicy {
     }
 
     fun recommendedThreads(availableProcessors: Int): Int =
-        availableProcessors.coerceIn(1, 4)
+        (availableProcessors - 1).coerceIn(1, 4)
 }
