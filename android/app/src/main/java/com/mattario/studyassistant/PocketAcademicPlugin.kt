@@ -147,6 +147,41 @@ class PocketAcademicPlugin : Plugin() {
     }
 
     @PluginMethod
+    fun calculateFinance(call: PluginCall) {
+        val operation = call.getString("operation").orEmpty()
+        val periodicRate = call.getDouble("periodicRate")
+        if (periodicRate == null) {
+            call.reject("Enter the interest rate per period.")
+            return
+        }
+        val periods = call.getInt("periods") ?: 0
+        val amount = call.getDouble("amount") ?: 0.0
+        val cashFlows = call.getString("cashFlows").orEmpty()
+        runAsync(call) {
+            val result = try {
+                when (operation) {
+                    "futureValue" -> FinanceEngine.futureValue(amount, periodicRate, periods)
+                    "presentValue" -> FinanceEngine.presentValue(amount, periodicRate, periods)
+                    "periodicPayment" -> FinanceEngine.periodicPayment(amount, periodicRate, periods)
+                    "netPresentValue" -> {
+                        val values = cashFlows.split(";").map { token ->
+                            token.trim().toDoubleOrNull()
+                                ?: throw IllegalArgumentException("Separate finite cash flows with semicolons.")
+                        }
+                        FinanceEngine.netPresentValue(periodicRate, values)
+                    }
+                    else -> throw IllegalArgumentException("Choose a supported finance calculation.")
+                }
+            } catch (error: IllegalArgumentException) {
+                throw IOException(error.message ?: "The finance inputs are invalid.")
+            }
+            JSObject()
+                .put("operation", operation)
+                .put("result", result)
+        }
+    }
+
+    @PluginMethod
     fun generateStudyQuestions(call: PluginCall) {
         val topic = call.getString("topic")?.trim().orEmpty()
         runAsync(call) {

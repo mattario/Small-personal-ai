@@ -24,6 +24,10 @@ statistics. On Android, it also provides a local GGUF chat runtime.
 - A deterministic binomial calculator reports exact or cumulative probabilities
   for independent, equal-probability trials (up to 1,000 trials). It does not
   cover other distributions or dependent events.
+- Deterministic finance calculations include future value, present value,
+  equal end-of-period loan payments, and net present value. Rates are per-period;
+  NPV cash flows begin at time zero. Results are calculations, not financial
+  advice.
 - Source-derived fill-in-the-blank questions can be generated from indexed
   documents. Answers are checked against the source term deterministically;
   two consecutive correct attempts mark a question mastered.
