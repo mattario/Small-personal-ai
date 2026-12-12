@@ -28,8 +28,25 @@ internal data class ChatMessage(
     val createdAt: Long,
 )
 
+internal data class AcademicDocument(
+    val id: String,
+    val name: String,
+    val mimeType: String,
+    val bytes: Long,
+    val importedAt: Long,
+)
+
+internal data class DocumentChunk(
+    val id: String,
+    val documentId: String,
+    val documentName: String,
+    val pageStart: Int,
+    val pageEnd: Int,
+    val content: String,
+)
+
 internal class PocketAcademicDatabase(context: Context) :
-    SQLiteOpenHelper(context, "pocket-academic.db", null, 1) {
+    SQLiteOpenHelper(context, "pocket-academic.db", null, 2) {
 
     override fun onConfigure(db: SQLiteDatabase) {
         db.setForeignKeyConstraintsEnabled(true)
@@ -64,9 +81,50 @@ internal class PocketAcademicDatabase(context: Context) :
             )""",
         )
         db.execSQL("CREATE INDEX messages_conversation_time ON messages(conversation_id, created_at)")
+        db.execSQL(
+            """CREATE TABLE documents (
+                id TEXT PRIMARY KEY NOT NULL,
+                name TEXT NOT NULL,
+                mime_type TEXT NOT NULL,
+                bytes INTEGER NOT NULL,
+                imported_at INTEGER NOT NULL
+            )""",
+        )
+        db.execSQL(
+            """CREATE TABLE document_chunks (
+                id TEXT PRIMARY KEY NOT NULL,
+                document_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+                page_start INTEGER NOT NULL,
+                page_end INTEGER NOT NULL,
+                content TEXT NOT NULL
+            )""",
+        )
+        db.execSQL("CREATE INDEX document_chunk_document ON document_chunks(document_id)")
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        if (oldVersion == 1 && newVersion == 2) {
+            db.execSQL(
+                """CREATE TABLE documents (
+                    id TEXT PRIMARY KEY NOT NULL,
+                    name TEXT NOT NULL,
+                    mime_type TEXT NOT NULL,
+                    bytes INTEGER NOT NULL,
+                    imported_at INTEGER NOT NULL
+                )""",
+            )
+            db.execSQL(
+                """CREATE TABLE document_chunks (
+                    id TEXT PRIMARY KEY NOT NULL,
+                    document_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+                    page_start INTEGER NOT NULL,
+                    page_end INTEGER NOT NULL,
+                    content TEXT NOT NULL
+                )""",
+            )
+            db.execSQL("CREATE INDEX document_chunk_document ON document_chunks(document_id)")
+            return
+        }
         throw IllegalStateException("Unsupported Pocket Academic database upgrade: $oldVersion to $newVersion")
     }
 
@@ -188,6 +246,107 @@ internal class PocketAcademicDatabase(context: Context) :
                 }
             }.asReversed()
         }
+
+    fun insertDocument(document: AcademicDocument, chunks: List<DocumentChunk>) {
+        writableDatabase.beginTransaction()
+        try {
+            writableDatabase.insertOrThrow("documents", null, document.toValues())
+            chunks.forEach { chunk ->
+                writableDatabase.insertOrThrow(
+                    "document_chunks",
+                    null,
+                    ContentValues().apply {
+                        put("id", chunk.id)
+                        put("document_id", chunk.documentId)
+                        put("page_start", chunk.pageStart)
+                        put("page_end", chunk.pageEnd)
+                        put("content", chunk.content)
+                    },
+                )
+            }
+            writableDatabase.setTransactionSuccessful()
+        } finally {
+            writableDatabase.endTransaction()
+        }
+    }
+
+    fun listDocuments(): List<AcademicDocument> =
+        readableDatabase.query(
+            "documents",
+            null,
+            null,
+            null,
+            null,
+            null,
+            "imported_at DESC",
+        ).use { cursor ->
+            buildList {
+                while (cursor.moveToNext()) {
+                    add(
+                        AcademicDocument(
+                            id = cursor.getString(cursor.getColumnIndexOrThrow("id")),
+                            name = cursor.getString(cursor.getColumnIndexOrThrow("name")),
+                            mimeType = cursor.getString(cursor.getColumnIndexOrThrow("mime_type")),
+                            bytes = cursor.getLong(cursor.getColumnIndexOrThrow("bytes")),
+                            importedAt = cursor.getLong(cursor.getColumnIndexOrThrow("imported_at")),
+                        ),
+                    )
+                }
+            }
+        }
+
+    fun deleteDocument(id: String) {
+        writableDatabase.delete("documents", "id = ?", arrayOf(id))
+    }
+
+    fun listChunks(): List<DocumentChunk> =
+        readableDatabase.rawQuery(
+            """SELECT c.id, c.document_id, d.name, c.page_start, c.page_end, c.content
+               FROM document_chunks c
+               JOIN documents d ON d.id = c.document_id""",
+            null,
+        ).use { cursor ->
+            buildList {
+                while (cursor.moveToNext()) {
+                    add(
+                        DocumentChunk(
+                            id = cursor.getString(0),
+                            documentId = cursor.getString(1),
+                            documentName = cursor.getString(2),
+                            pageStart = cursor.getInt(3),
+                            pageEnd = cursor.getInt(4),
+                            content = cursor.getString(5),
+                        ),
+                    )
+                }
+            }
+        }
+
+    fun searchChunks(query: String, limit: Int = 4): List<DocumentChunk> {
+        val terms = query.lowercase().split(Regex("[^a-z0-9]+"))
+            .filter { it.length >= 3 }
+            .distinct()
+        if (terms.isEmpty()) return emptyList()
+        return listChunks()
+            .map { chunk ->
+                val text = chunk.content.lowercase()
+                val matches = terms.count { text.contains(it) }
+                val density = matches.toDouble() / terms.size
+                chunk to density
+            }
+            .filter { it.second > 0.0 }
+            .sortedByDescending { it.second }
+            .take(limit.coerceIn(1, 8))
+            .map { it.first }
+    }
+
+    private fun AcademicDocument.toValues() = ContentValues().apply {
+        put("id", id)
+        put("name", name)
+        put("mime_type", mimeType)
+        put("bytes", bytes)
+        put("imported_at", importedAt)
+    }
 
     private fun LocalModel.toValues() = ContentValues().apply {
         put("id", id)

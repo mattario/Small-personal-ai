@@ -174,6 +174,7 @@ Java_com_mattario_studyassistant_LlamaNative_nativeGenerate(
         }
         position += batch.n_tokens;
         next_token = llama_sampler_sample(sampler, context, -1);
+        llama_sampler_accept(sampler, next_token);
         if (llama_vocab_is_eog(vocab, next_token)) {
             break;
         }

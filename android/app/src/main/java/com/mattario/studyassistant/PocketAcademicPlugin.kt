@@ -36,10 +36,58 @@ class PocketAcademicPlugin : Plugin() {
         database.listModels().forEach { models.put(it.toJson()) }
         val conversations = JSArray()
         database.listConversations().forEach { conversations.put(it.toJson()) }
+        val documents = JSArray()
+        database.listDocuments().forEach { documents.put(it.toJson()) }
         JSObject()
             .put("models", models)
             .put("conversations", conversations)
+            .put("documents", documents)
             .put("loadedModelId", loadedModelId ?: JSONObject.NULL)
+    }
+
+    @PluginMethod
+    fun importDocument(call: PluginCall) {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "*/*"
+            putExtra(
+                Intent.EXTRA_MIME_TYPES,
+                arrayOf(
+                    "text/plain",
+                    "text/markdown",
+                    "application/pdf",
+                    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                ),
+            )
+        }
+        startActivityForResult(call, intent, "handleDocumentPicked")
+    }
+
+    @ActivityCallback
+    private fun handleDocumentPicked(call: PluginCall, result: ActivityResult) {
+        if (result.resultCode != Activity.RESULT_OK) {
+            call.reject("Document selection was cancelled.")
+            return
+        }
+        val uri = result.data?.data
+            ?: run {
+                call.reject("The selected document could not be opened.")
+                return
+            }
+        runAsync(call) { importDocumentFile(uri).toJson() }
+    }
+
+    @PluginMethod
+    fun deleteDocument(call: PluginCall) {
+        val documentId = call.getString("documentId")?.trim().orEmpty()
+        if (documentId.isEmpty()) {
+            call.reject("Choose a document to remove.")
+            return
+        }
+        runAsync(call) {
+            database.deleteDocument(documentId)
+            JSObject().put("deletedDocumentId", documentId)
+        }
     }
 
     @PluginMethod
@@ -205,6 +253,24 @@ class PocketAcademicPlugin : Plugin() {
                     }
                     appendLine()
                 }
+                val evidence = database.searchChunks(prompt, 4)
+                if (evidence.isNotEmpty()) {
+                    appendLine("Trusted local document excerpts:")
+                    evidence.forEachIndexed { index, chunk ->
+                        append("[${index + 1}] ")
+                        append(chunk.documentName)
+                        append(", page ")
+                        append(chunk.pageStart)
+                        if (chunk.pageEnd != chunk.pageStart) {
+                            append("-")
+                            append(chunk.pageEnd)
+                        }
+                        append(": ")
+                        appendLine(chunk.content.take(1_200))
+                    }
+                    appendLine("Answer only from these excerpts. Cite [1], [2], and so on. If they do not contain the answer, say that no indexed evidence answers it.")
+                    appendLine()
+                }
                 append("Current question: ")
                 append(prompt)
             }
@@ -234,6 +300,51 @@ class PocketAcademicPlugin : Plugin() {
         }
         worker.shutdown()
         super.handleOnDestroy()
+    }
+
+    private fun importDocumentFile(uri: Uri): AcademicDocument {
+        val resolver = getContext().contentResolver
+        val metadata = resolver.query(
+            uri,
+            arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE),
+            null,
+            null,
+            null,
+        ).use { cursor -> cursor?.readModelMetadata() }
+        val name = metadata?.first?.takeIf(String::isNotBlank) ?: "study-document"
+        val extension = name.substringAfterLast('.', "").lowercase()
+        val mimeType = when (extension) {
+            "pdf" -> "application/pdf"
+            "docx" -> "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+            "txt", "md", "csv" -> "text/plain"
+            else -> throw IOException("Supported document types are PDF, DOCX, TXT, MD, and CSV.")
+        }
+        val bytes = resolver.openInputStream(uri)?.use { it.readBytes() }
+            ?: throw IOException("Android could not read the selected document.")
+        if (bytes.isEmpty()) throw IOException("The selected document is empty.")
+        if (bytes.size > MAX_DOCUMENT_BYTES) {
+            throw IOException("Keep documents under ${MAX_DOCUMENT_BYTES / (1024 * 1024)} MiB for mobile indexing.")
+        }
+
+        val pages = when (extension) {
+            "pdf" -> DocumentExtractor.extractPdf(getContext(), bytes)
+            "docx" -> DocumentExtractor.extractDocx(bytes)
+            else -> DocumentExtractor.extractText(bytes)
+        }
+        if (pages.isEmpty()) throw IOException("No readable text was found in the document.")
+
+        val id = UUID.randomUUID().toString()
+        val document = AcademicDocument(
+            id = id,
+            name = name,
+            mimeType = mimeType,
+            bytes = bytes.size.toLong(),
+            importedAt = System.currentTimeMillis(),
+        )
+        val chunks = DocumentExtractor.chunkPages(pages, id).map { it.copy(documentName = name) }
+        if (chunks.isEmpty()) throw IOException("The document did not produce any searchable chunks.")
+        database.insertDocument(document, chunks)
+        return document
     }
 
     private fun importModelFile(uri: Uri): LocalModel {
@@ -337,6 +448,13 @@ class PocketAcademicPlugin : Plugin() {
         .put("title", title)
         .put("updatedAt", updatedAt)
 
+    private fun AcademicDocument.toJson() = JSObject()
+        .put("id", id)
+        .put("name", name)
+        .put("mimeType", mimeType)
+        .put("bytes", bytes)
+        .put("importedAt", importedAt)
+
     private fun ChatMessage.toJson() = JSObject()
         .put("id", id)
         .put("conversationId", conversationId)
@@ -355,5 +473,6 @@ class PocketAcademicPlugin : Plugin() {
         const val MAX_RESPONSE_TOKENS = 256
         const val HISTORY_LIMIT = 12
         const val DISK_RESERVE_BYTES = 64L * 1024 * 1024
+        const val MAX_DOCUMENT_BYTES = 30 * 1024 * 1024
     }
 }
