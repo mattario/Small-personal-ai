@@ -42,6 +42,19 @@ export async function renderAssistant(root: HTMLElement) {
         ${documentList(state)}
       </section>
       <section>
+        <h2>Math verification</h2>
+        <form id="calculate-form">
+          <input name="expression" placeholder="(12 + 8) * 3 / 4" required>
+          <button>Calculate</button>
+        </form>
+        <form id="verify-form">
+          <input name="expression" placeholder="Expression, e.g. sqrt(81) + 2^3" required>
+          <input name="claimedAnswer" placeholder="Proposed answer" required>
+          <button>Verify independently</button>
+        </form>
+        ${verificationList(state)}
+      </section>
+      <section>
         <h2>Conversations</h2>
         <button id="new-conversation">New conversation</button>
         <div>${state.conversations.map((conversation) =>
@@ -65,6 +78,29 @@ export async function renderAssistant(root: HTMLElement) {
         await plugin.deleteDocument({ documentId })
         notice = 'Document removed from local knowledge.'
       })))
+    root.querySelector('#calculate-form')?.addEventListener('submit', (event) => {
+      event.preventDefault()
+      const form = event.currentTarget as HTMLFormElement
+      const expression = new FormData(form).get('expression') as string
+      void act(async () => {
+        const result = await plugin.calculate({ expression })
+        notice = `${result.expression} = ${result.value}`
+      })
+    })
+    root.querySelector('#verify-form')?.addEventListener('submit', (event) => {
+      event.preventDefault()
+      const form = event.currentTarget as HTMLFormElement
+      const data = new FormData(form)
+      void act(async () => {
+        const result = await plugin.verifyMathAnswer({
+          expression: data.get('expression') as string,
+          claimedAnswer: data.get('claimedAnswer') as string,
+        })
+        notice = result.isCorrect
+          ? `Verified correct: ${result.expression} = ${result.computedAnswer}.`
+          : `Incorrect: ${result.expression} = ${result.computedAnswer}; proposed ${result.claimedAnswer}.`
+      })
+    })
     root.querySelector('#import-model')?.addEventListener('click', () =>
       act(async () => { await plugin.importModel(); notice = 'Model imported into private app storage.' }))
     root.querySelectorAll<HTMLButtonElement>('[data-load-model]').forEach((button) =>
@@ -150,6 +186,18 @@ function documentList(state: AssistantState) {
   return `<ul>${state.documents.map((document) => `
     <li>${escapeHtml(document.name)} (${formatBytes(document.bytes)})
       <button data-delete-document="${escapeHtml(document.id)}">Remove</button>
+    </li>`).join('')}</ul>`
+}
+
+function verificationList(state: AssistantState) {
+  if (!state.mathVerifications.length) return '<p>No math checks recorded.</p>'
+  return `<ul>${state.mathVerifications.slice(0, 10).map((item) => `
+    <li>${escapeHtml(item.expression)} = ${escapeHtml(item.computedAnswer)}
+      ${item.claimedAnswer === null
+        ? ''
+        : item.isCorrect
+          ? ' — independently verified correct'
+          : ` — proposed ${escapeHtml(item.claimedAnswer)} was incorrect`}
     </li>`).join('')}</ul>`
 }
 

@@ -30,10 +30,20 @@ export interface AcademicDocument {
   importedAt: number
 }
 
+export interface MathVerification {
+  id: string
+  expression: string
+  claimedAnswer: string | null
+  computedAnswer: string
+  isCorrect: boolean
+  createdAt: number
+}
+
 export interface AssistantState {
   models: LocalModel[]
   conversations: Conversation[]
   documents: AcademicDocument[]
+  mathVerifications: MathVerification[]
   loadedModelId: string | null
 }
 
@@ -51,6 +61,16 @@ export interface PocketAcademicPlugin {
   deleteModel(options: { modelId: string }): Promise<{ deletedModelId: string }>
   importDocument(): Promise<AcademicDocument>
   deleteDocument(options: { documentId: string }): Promise<{ deletedDocumentId: string }>
+  calculate(options: { expression: string }): Promise<{ expression: string; value: string }>
+  verifyMathAnswer(options: {
+    expression: string
+    claimedAnswer: string
+  }): Promise<{
+    expression: string
+    claimedAnswer: string
+    computedAnswer: string
+    isCorrect: boolean
+  }>
   createConversation(): Promise<Conversation>
   getMessages(options: { conversationId: string }): Promise<{ messages: ChatMessage[] }>
   sendMessage(options: { conversationId?: string; prompt: string }): Promise<{

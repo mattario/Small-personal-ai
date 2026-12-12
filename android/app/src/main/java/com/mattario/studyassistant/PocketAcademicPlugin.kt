@@ -38,11 +38,78 @@ class PocketAcademicPlugin : Plugin() {
         database.listConversations().forEach { conversations.put(it.toJson()) }
         val documents = JSArray()
         database.listDocuments().forEach { documents.put(it.toJson()) }
+        val verifications = JSArray()
+        database.listMathVerifications().forEach { verifications.put(it.toJson()) }
         JSObject()
             .put("models", models)
             .put("conversations", conversations)
             .put("documents", documents)
+            .put("mathVerifications", verifications)
             .put("loadedModelId", loadedModelId ?: JSONObject.NULL)
+    }
+
+    @PluginMethod
+    fun calculate(call: PluginCall) {
+        val expression = call.getString("expression")?.trim().orEmpty()
+        if (expression.isEmpty()) {
+            call.reject("Enter a math expression.")
+            return
+        }
+        runAsync(call) {
+            val result = try {
+                MathEngine.evaluate(expression)
+            } catch (error: IllegalArgumentException) {
+                throw IOException(error.message ?: "The expression is invalid.")
+            }
+            val verification = MathVerification(
+                id = UUID.randomUUID().toString(),
+                expression = expression,
+                claimedAnswer = null,
+                computedAnswer = result.value,
+                isCorrect = true,
+                createdAt = System.currentTimeMillis(),
+            )
+            database.insertMathVerification(verification)
+            JSObject()
+                .put("expression", result.expression)
+                .put("value", result.value)
+        }
+    }
+
+    @PluginMethod
+    fun verifyMathAnswer(call: PluginCall) {
+        val expression = call.getString("expression")?.trim().orEmpty()
+        val claimed = call.getString("claimedAnswer")?.trim().orEmpty()
+        if (expression.isEmpty()) {
+            call.reject("Enter the expression to verify.")
+            return
+        }
+        if (claimed.isEmpty()) {
+            call.reject("Enter the proposed answer.")
+            return
+        }
+        runAsync(call) {
+            val result = try {
+                MathEngine.evaluate(expression)
+            } catch (error: IllegalArgumentException) {
+                throw IOException(error.message ?: "The expression is invalid.")
+            }
+            val correct = MathEngine.matchesAnswer(expression, claimed)
+            val verification = MathVerification(
+                id = UUID.randomUUID().toString(),
+                expression = expression,
+                claimedAnswer = claimed,
+                computedAnswer = result.value,
+                isCorrect = correct,
+                createdAt = System.currentTimeMillis(),
+            )
+            database.insertMathVerification(verification)
+            JSObject()
+                .put("expression", expression)
+                .put("claimedAnswer", claimed)
+                .put("computedAnswer", result.value)
+                .put("isCorrect", correct)
+        }
     }
 
     @PluginMethod
@@ -454,6 +521,14 @@ class PocketAcademicPlugin : Plugin() {
         .put("mimeType", mimeType)
         .put("bytes", bytes)
         .put("importedAt", importedAt)
+
+    private fun MathVerification.toJson() = JSObject()
+        .put("id", id)
+        .put("expression", expression)
+        .put("claimedAnswer", claimedAnswer ?: JSONObject.NULL)
+        .put("computedAnswer", computedAnswer)
+        .put("isCorrect", isCorrect)
+        .put("createdAt", createdAt)
 
     private fun ChatMessage.toJson() = JSObject()
         .put("id", id)
