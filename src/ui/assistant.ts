@@ -4,6 +4,7 @@ import {
   type AssistantState,
   type ChatMessage,
 } from '../services/pocket-academic'
+import { escapeHtml } from './html'
 
 export async function renderAssistant(root: HTMLElement) {
   const plugin = pocketAcademic
@@ -53,6 +54,20 @@ export async function renderAssistant(root: HTMLElement) {
           <button>Verify independently</button>
         </form>
         ${verificationList(state)}
+      </section>
+      <section>
+        <h2>Binomial probability</h2>
+        <form id="probability-form">
+          <label>Trials (n)<input name="trials" type="number" min="0" max="1000" value="10" required></label>
+          <label>Successes (k)<input name="successes" type="number" min="0" value="3" required></label>
+          <label>Success probability<input name="probability" type="number" min="0" max="1" step="any" value="0.5" required></label>
+          <select name="event" aria-label="Probability event">
+            <option value="exactly">Exactly k successes</option>
+            <option value="atMost">At most k successes</option>
+          </select>
+          <button>Calculate probability</button>
+        </form>
+        <p>Assumes independent trials with the same success probability. Supports binomial exact and cumulative probabilities for up to 1,000 trials.</p>
       </section>
       <section>
         <h2>Source study questions</h2>
@@ -107,6 +122,22 @@ export async function renderAssistant(root: HTMLElement) {
         notice = result.isCorrect
           ? `Verified correct: ${result.expression} = ${result.computedAnswer}.`
           : `Incorrect: ${result.expression} = ${result.computedAnswer}; proposed ${result.claimedAnswer}.`
+      })
+    })
+    root.querySelector('#probability-form')?.addEventListener('submit', (event) => {
+      event.preventDefault()
+      const data = new FormData(event.currentTarget as HTMLFormElement)
+      void act(async () => {
+        const result = await plugin.calculateBinomialProbability({
+          trials: Number(data.get('trials')),
+          successes: Number(data.get('successes')),
+          probability: Number(data.get('probability')),
+          event: data.get('event') as 'exactly' | 'atMost',
+        })
+        const eventText = result.event === 'exactly'
+          ? `P(X = ${result.successes})`
+          : `P(X ≤ ${result.successes})`
+        notice = `${eventText} = ${(result.result * 100).toFixed(4)}%`
       })
     })
     root.querySelector('#generate-question-form')?.addEventListener('submit', (event) => {
@@ -245,15 +276,33 @@ function studyQuestionList(state: AssistantState) {
 function messageList(messages: ChatMessage[]) {
   return messages.map((message) => `
     <article><strong>${message.role === 'user' ? 'You' : 'Local model'}</strong>
-    <p>${escapeHtml(message.content)}</p></article>`).join('')
+    <p>${escapeHtml(message.content)}</p>
+    ${message.evidenceAudit ? evidenceAuditView(message.evidenceAudit) : ''}
+    </article>`).join('')
+}
+
+function evidenceAuditView(audit: NonNullable<ChatMessage['evidenceAudit']>) {
+  const status = {
+    no_evidence: 'No local excerpts were retrieved for this answer.',
+    no_assessable_claims: 'No factual claims could be assessed.',
+    no_lexical_matches: 'No lexical matches were found in retrieved excerpts.',
+    partial_lexical_matches: 'Some claims have possible lexical matches.',
+    lexical_matches_found: 'Claims have possible lexical matches.',
+  }[audit.status]
+  const claims = audit.claims.length
+    ? `<ul>${audit.claims.map((claim) => `
+        <li><p>${escapeHtml(claim.claim)}</p>
+          ${claim.matches.length
+            ? claim.matches.map((match) => `
+              <blockquote>${escapeHtml(match.excerpt)}</blockquote>
+              <small>Possible source: ${escapeHtml(match.documentName)}, page${match.pageStart === match.pageEnd ? '' : 's'} ${match.pageStart}${match.pageStart === match.pageEnd ? '' : `–${match.pageEnd}`}. Shared terms: ${escapeHtml(match.sharedTerms.join(', '))}.</small>`).join('')
+            : '<small>No lexical match found in retrieved excerpts.</small>'}
+        </li>`).join('')}</ul>`
+    : ''
+  return `<aside><strong>Evidence review: ${status}</strong>${claims}
+    <small>Lexical overlap only—not semantic or correctness verification. Review the source passage yourself.</small></aside>`
 }
 
 function formatBytes(bytes: number) {
   return `${(bytes / (1024 ** 3)).toFixed(2)} GiB`
-}
-
-function escapeHtml(value: string) {
-  const element = document.createElement('span')
-  element.textContent = value
-  return element.innerHTML.replaceAll('"', '&quot;').replaceAll("'", '&#39;')
 }

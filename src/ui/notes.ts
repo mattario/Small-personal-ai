@@ -1,6 +1,7 @@
 import type { Subject } from '../schema/entities'
 import { noteRepo, questionRepo, subjectRepo } from '../storage/repos'
 import { id, now } from '../services/id'
+import { escapeHtml } from './html'
 
 export async function renderNotes(root: HTMLElement, refreshApp: () => void) {
   const [subjects, notes, questions] = await Promise.all([
@@ -35,7 +36,7 @@ export async function renderNotes(root: HTMLElement, refreshApp: () => void) {
 
 function subjectSelect(subjects: Subject[]) {
   return `<select name="subjectId" required>${subjects.map((subject) =>
-    `<option value="${subject.id}">${escapeHtml(subject.name)}</option>`).join('')}</select>`
+    `<option value="${escapeHtml(subject.id)}">${escapeHtml(subject.name)}</option>`).join('')}</select>`
 }
 
 function bindSubjectForm(root: HTMLElement) {
@@ -85,10 +86,4 @@ function bindQuestionForm(root: HTMLElement, refreshApp: () => void) {
     })
     refreshApp()
   })
-}
-
-function escapeHtml(value: string) {
-  const element = document.createElement('span')
-  element.textContent = value
-  return element.innerHTML
 }

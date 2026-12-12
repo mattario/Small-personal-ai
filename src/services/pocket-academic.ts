@@ -20,6 +20,30 @@ export interface ChatMessage {
   role: 'user' | 'assistant'
   content: string
   createdAt: number
+  evidenceAudit: AnswerEvidenceAudit | null
+}
+
+export interface AnswerEvidenceAudit {
+  status:
+    | 'no_evidence'
+    | 'no_assessable_claims'
+    | 'no_lexical_matches'
+    | 'partial_lexical_matches'
+    | 'lexical_matches_found'
+  claims: AnswerEvidenceClaim[]
+}
+
+export interface AnswerEvidenceClaim {
+  claim: string
+  matches: AnswerEvidenceMatch[]
+}
+
+export interface AnswerEvidenceMatch {
+  documentName: string
+  pageStart: number
+  pageEnd: number
+  sharedTerms: string[]
+  excerpt: string
 }
 
 export interface AcademicDocument {
@@ -85,6 +109,18 @@ export interface PocketAcademicPlugin {
     claimedAnswer: string
     computedAnswer: string
     isCorrect: boolean
+  }>
+  calculateBinomialProbability(options: {
+    trials: number
+    successes: number
+    probability: number
+    event: 'exactly' | 'atMost'
+  }): Promise<{
+    event: 'exactly' | 'atMost'
+    trials: number
+    successes: number
+    probability: number
+    result: number
   }>
   generateStudyQuestions(options: { topic: string }): Promise<{ questions: StudyQuestion[] }>
   submitStudyAnswer(options: {

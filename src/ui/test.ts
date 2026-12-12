@@ -3,13 +3,14 @@ import { attemptRepo, mistakeRepo, questionRepo, subjectRepo } from '../storage/
 import { id, now } from '../services/id'
 import { isAnswerCorrect, pickQuestion } from '../services/quiz'
 import { recordMistakeAnswer } from '../services/mistakes'
+import { escapeHtml } from './html'
 
 export async function renderTest(root: HTMLElement) {
   const subjects = await subjectRepo.list()
   root.innerHTML = `
     <h2>Test</h2><form id="test-select">
     <select name="subjectId">${subjects.map((subject) =>
-      `<option value="${subject.id}">${subject.name}</option>`).join('')}</select>
+      `<option value="${escapeHtml(subject.id)}">${escapeHtml(subject.name)}</option>`).join('')}</select>
     <button>Start</button></form><div id="question"></div>`
   root.querySelector('#test-select')?.addEventListener('submit', async (event) => {
     event.preventDefault()
@@ -51,10 +52,4 @@ function renderQuestion(root: HTMLElement, subjectId: string, question?: Questio
     const result = root.querySelector('#result') as HTMLElement
     result.textContent = correct ? 'Correct!' : `Not quite. Answer: ${question.answer}`
   })
-}
-
-function escapeHtml(value: string) {
-  const element = document.createElement('span')
-  element.textContent = value
-  return element.innerHTML
 }

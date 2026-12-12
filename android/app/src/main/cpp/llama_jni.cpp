@@ -40,7 +40,9 @@ void unload_model() {
 std::string format_chat(const llama_model * current_model, const std::string & prompt) {
     const std::string system =
         "You are Pocket Academic, an offline academic assistant. Be clear about uncertainty. "
-        "No study documents are indexed, so do not claim document citations.";
+        "You may answer from your existing model knowledge, but distinguish it from the user's "
+        "documents. When numbered local excerpts are provided, use only those excerpts for "
+        "document-specific claims and cite only their numbers. Never invent citations.";
     const llama_chat_message messages[] = {
         {"system", system.c_str()},
         {"user", prompt.c_str()},

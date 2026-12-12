@@ -76,8 +76,15 @@ internal data class QuestionAttempt(
     val createdAt: Long,
 )
 
-internal class PocketAcademicDatabase(context: Context) :
-    SQLiteOpenHelper(context, "pocket-academic.db", null, 4) {
+internal data class StoredAnswerAudit(
+    val status: String,
+    val reportJson: String,
+)
+
+internal class PocketAcademicDatabase(
+    context: Context,
+    databaseName: String = "pocket-academic.db",
+) : SQLiteOpenHelper(context, databaseName, null, 5) {
 
     override fun onConfigure(db: SQLiteDatabase) {
         db.setForeignKeyConstraintsEnabled(true)
@@ -165,9 +172,28 @@ internal class PocketAcademicDatabase(context: Context) :
             )""",
         )
         db.execSQL("CREATE INDEX question_attempt_question ON question_attempts(question_id, created_at)")
+        createAnswerAuditTable(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        if (newVersion == 5) {
+            when (oldVersion) {
+                1 -> {
+                    createDocumentTables(db)
+                    createMathTable(db)
+                    createStudyTables(db)
+                }
+                2 -> {
+                    createMathTable(db)
+                    createStudyTables(db)
+                }
+                3 -> createStudyTables(db)
+                4 -> Unit
+                else -> throw IllegalStateException("Unsupported Pocket Academic database upgrade: $oldVersion to $newVersion")
+            }
+            createAnswerAuditTable(db)
+            return
+        }
         if (oldVersion == 1 && newVersion == 4) {
             createDocumentTables(db)
             createMathTable(db)
@@ -346,7 +372,7 @@ internal class PocketAcademicDatabase(context: Context) :
             }
         }
 
-    fun addMessage(message: ChatMessage) {
+    fun addMessage(message: ChatMessage, audit: StoredAnswerAudit? = null) {
         val values = ContentValues().apply {
             put("id", message.id)
             put("conversation_id", message.conversationId)
@@ -363,6 +389,18 @@ internal class PocketAcademicDatabase(context: Context) :
                 "id = ?",
                 arrayOf(message.conversationId),
             )
+            audit?.let {
+                writableDatabase.insertOrThrow(
+                    "answer_audits",
+                    null,
+                    ContentValues().apply {
+                        put("message_id", message.id)
+                        put("status", it.status)
+                        put("report_json", it.reportJson)
+                        put("created_at", message.createdAt)
+                    },
+                )
+            }
             writableDatabase.setTransactionSuccessful()
         } finally {
             writableDatabase.endTransaction()
@@ -393,6 +431,20 @@ internal class PocketAcademicDatabase(context: Context) :
                     )
                 }
             }.asReversed()
+        }
+
+    fun getAnswerAudit(messageId: String): StoredAnswerAudit? =
+        readableDatabase.query(
+            "answer_audits",
+            arrayOf("status", "report_json"),
+            "message_id = ?",
+            arrayOf(messageId),
+            null,
+            null,
+            null,
+        ).use { cursor ->
+            if (!cursor.moveToFirst()) null
+            else StoredAnswerAudit(cursor.getString(0), cursor.getString(1))
         }
 
     fun insertDocument(document: AcademicDocument, chunks: List<DocumentChunk>) {
@@ -471,21 +523,7 @@ internal class PocketAcademicDatabase(context: Context) :
         }
 
     fun searchChunks(query: String, limit: Int = 4): List<DocumentChunk> {
-        val terms = query.lowercase().split(Regex("[^a-z0-9]+"))
-            .filter { it.length >= 3 }
-            .distinct()
-        if (terms.isEmpty()) return emptyList()
-        return listChunks()
-            .map { chunk ->
-                val text = chunk.content.lowercase()
-                val matches = terms.count { text.contains(it) }
-                val density = matches.toDouble() / terms.size
-                chunk to density
-            }
-            .filter { it.second > 0.0 }
-            .sortedByDescending { it.second }
-            .take(limit.coerceIn(1, 8))
-            .map { it.first }
+        return LocalChunkRetriever.search(listChunks(), query, limit)
     }
 
     fun insertMathVerification(verification: MathVerification) {
@@ -528,6 +566,7 @@ internal class PocketAcademicDatabase(context: Context) :
                     )
                 }
             }
+        }
 
     fun insertStudyQuestion(question: StudyQuestion) {
             writableDatabase.insertOrThrow(
@@ -603,7 +642,6 @@ internal class PocketAcademicDatabase(context: Context) :
                 writableDatabase.endTransaction()
             }
     }
-        }
 
     private fun AcademicDocument.toValues() = ContentValues().apply {
         put("id", id)
@@ -705,5 +743,16 @@ internal class PocketAcademicDatabase(context: Context) :
             )""",
         )
         db.execSQL("CREATE INDEX question_attempt_question ON question_attempts(question_id, created_at)")
+    }
+
+    private fun createAnswerAuditTable(db: SQLiteDatabase) {
+        db.execSQL(
+            """CREATE TABLE answer_audits (
+                message_id TEXT PRIMARY KEY NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+                status TEXT NOT NULL,
+                report_json TEXT NOT NULL,
+                created_at INTEGER NOT NULL
+            )""",
+        )
     }
 }
