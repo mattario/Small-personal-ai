@@ -15,6 +15,7 @@ import com.getcapacitor.PluginCall
 import com.getcapacitor.PluginMethod
 import com.getcapacitor.annotation.ActivityCallback
 import com.getcapacitor.annotation.CapacitorPlugin
+import com.google.firebase.FirebaseApp
 import com.google.firebase.ai.FirebaseAI
 import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.java.GenerativeModelFutures
@@ -488,11 +489,11 @@ class PocketAcademicPlugin : Plugin() {
 
                 "gemini" -> {
                     val firebaseModel: GenerativeModel =
-                        FirebaseAI.getInstance(GenerativeBackend.googleAI())
+                        FirebaseAI.getInstance(FirebaseApp.getInstance(), GenerativeBackend.googleAI())
                             .generativeModel(GEMINI_MODEL_NAME)
                     val model = GenerativeModelFutures.from(firebaseModel)
                     val content = Content.Builder()
-                        .addText(contextualPrompt)
+                        .text(contextualPrompt)
                         .build()
                     model.generateContent(content).get().text?.trim()
                         ?.takeIf(String::isNotEmpty)
