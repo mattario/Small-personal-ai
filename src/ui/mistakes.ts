@@ -1,4 +1,5 @@
 import { mistakeRepo, questionRepo } from '../storage/repos'
+import { escapeHtml } from './html'
 
 export async function renderMistakes(root: HTMLElement) {
   const [mistakes, questions] = await Promise.all([mistakeRepo.listOutstanding(), questionRepo.list()])
@@ -9,10 +10,4 @@ export async function renderMistakes(root: HTMLElement) {
         <p>${mistake.consecutiveCorrect}/3 correct retests</p>
       </article>`).join('')
     : '<p>No outstanding mistakes.</p>'}`
-}
-
-function escapeHtml(value: string) {
-  const element = document.createElement('span')
-  element.textContent = value
-  return element.innerHTML
 }

@@ -4,6 +4,7 @@ import android.content.Context
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.text.PDFTextStripper
 import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.util.zip.ZipInputStream
 
 internal data class ExtractedPage(
@@ -30,9 +31,21 @@ internal object DocumentExtractor {
     fun extractDocx(bytes: ByteArray): List<ExtractedPage> {
         val xml = ZipInputStream(ByteArrayInputStream(bytes)).use { zip ->
             generateSequence { zip.nextEntry }.firstOrNull { it.name == "word/document.xml" }
-                ?.let { zip.readBytes() }
-                ?.toString(Charsets.UTF_8)
-        } ?: throw IllegalArgumentException("The DOCX archive has no word/document.xml part.")
+                ?: throw IllegalArgumentException("The DOCX archive has no word/document.xml part.")
+            val output = ByteArrayOutputStream()
+            val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+            var totalBytes = 0
+            while (true) {
+                val count = zip.read(buffer)
+                if (count < 0) break
+                totalBytes += count
+                require(totalBytes <= MAX_DOCX_XML_BYTES) {
+                    "The DOCX document contains too much uncompressed text."
+                }
+                output.write(buffer, 0, count)
+            }
+            output.toByteArray().toString(Charsets.UTF_8)
+        }
         val text = xml
             .replace(Regex("</w:p>"), "\n")
             .replace(Regex("</w:t>|<w:tab[^>]*/>|<w:br[^>]*/>"), " ")
@@ -79,4 +92,6 @@ internal object DocumentExtractor {
             .replace(Regex("[ \\t]+"), " ")
             .replace(Regex("\\n{3,}"), "\n\n")
             .trim()
+
+    private const val MAX_DOCX_XML_BYTES = 30 * 1024 * 1024
 }

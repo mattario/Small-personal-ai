@@ -16,10 +16,14 @@ statistics. On Android, it also provides a local GGUF chat runtime.
 - PDF, DOCX, TXT, Markdown, and CSV documents can be imported. Text is
   extracted locally, split into page-aware chunks, and indexed in SQLite.
   The default chat prompt retrieves the top local excerpts and asks the model
-  to cite them. Retrieval is lexical and may miss paraphrases or scanned text.
+  to cite them. Retrieval is lexical—not semantic—and may miss paraphrases or
+  scanned text.
 - A deterministic math engine evaluates arithmetic, parentheses, powers,
   roots, logarithms, trigonometry, and basic constants. Proposed answers can
   be checked independently and are persisted in SQLite.
+- A deterministic binomial calculator reports exact or cumulative probabilities
+  for independent, equal-probability trials (up to 1,000 trials). It does not
+  cover other distributions or dependent events.
 - Source-derived fill-in-the-blank questions can be generated from indexed
   documents. Answers are checked against the source term deterministically;
   two consecutive correct attempts mark a question mastered.

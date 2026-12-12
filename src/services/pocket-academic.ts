@@ -110,6 +110,18 @@ export interface PocketAcademicPlugin {
     computedAnswer: string
     isCorrect: boolean
   }>
+  calculateBinomialProbability(options: {
+    trials: number
+    successes: number
+    probability: number
+    event: 'exactly' | 'atMost'
+  }): Promise<{
+    event: 'exactly' | 'atMost'
+    trials: number
+    successes: number
+    probability: number
+    result: number
+  }>
   generateStudyQuestions(options: { topic: string }): Promise<{ questions: StudyQuestion[] }>
   submitStudyAnswer(options: {
     questionId: string

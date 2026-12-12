@@ -116,6 +116,37 @@ class PocketAcademicPlugin : Plugin() {
     }
 
     @PluginMethod
+    fun calculateBinomialProbability(call: PluginCall) {
+        val trials = call.getInt("trials")
+        val successes = call.getInt("successes")
+        val probability = call.getDouble("probability")
+        val event = call.getString("event").orEmpty()
+        if (trials == null || successes == null || probability == null ||
+            event !in setOf("exactly", "atMost")
+        ) {
+            call.reject("Enter a valid binomial event, trial count, success count, and probability.")
+            return
+        }
+        runAsync(call) {
+            val result = try {
+                if (event == "exactly") {
+                    ProbabilityEngine.exactly(trials, successes, probability)
+                } else {
+                    ProbabilityEngine.atMost(trials, successes, probability)
+                }
+            } catch (error: IllegalArgumentException) {
+                throw IOException(error.message ?: "The probability inputs are invalid.")
+            }
+            JSObject()
+                .put("event", event)
+                .put("trials", trials)
+                .put("successes", successes)
+                .put("probability", probability)
+                .put("result", result)
+        }
+    }
+
+    @PluginMethod
     fun generateStudyQuestions(call: PluginCall) {
         val topic = call.getString("topic")?.trim().orEmpty()
         runAsync(call) {
@@ -268,7 +299,9 @@ class PocketAcademicPlugin : Plugin() {
                 )
             }
             val threads = ModelMemoryPolicy.recommendedThreads(Runtime.getRuntime().availableProcessors())
-            LlamaNative.nativeLoadModel(file.absolutePath, threads)
+            if (!LlamaNative.nativeLoadModel(file.absolutePath, threads)) {
+                throw IOException("The local inference runtime could not load this model.")
+            }
             database.selectModel(model.id)
             loadedModelId = model.id
             JSObject()

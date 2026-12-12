@@ -81,8 +81,10 @@ internal data class StoredAnswerAudit(
     val reportJson: String,
 )
 
-internal class PocketAcademicDatabase(context: Context) :
-    SQLiteOpenHelper(context, "pocket-academic.db", null, 5) {
+internal class PocketAcademicDatabase(
+    context: Context,
+    databaseName: String = "pocket-academic.db",
+) : SQLiteOpenHelper(context, databaseName, null, 5) {
 
     override fun onConfigure(db: SQLiteDatabase) {
         db.setForeignKeyConstraintsEnabled(true)
@@ -521,21 +523,7 @@ internal class PocketAcademicDatabase(context: Context) :
         }
 
     fun searchChunks(query: String, limit: Int = 4): List<DocumentChunk> {
-        val terms = query.lowercase().split(Regex("[^a-z0-9]+"))
-            .filter { it.length >= 3 }
-            .distinct()
-        if (terms.isEmpty()) return emptyList()
-        return listChunks()
-            .map { chunk ->
-                val text = chunk.content.lowercase()
-                val matches = terms.count { text.contains(it) }
-                val density = matches.toDouble() / terms.size
-                chunk to density
-            }
-            .filter { it.second > 0.0 }
-            .sortedByDescending { it.second }
-            .take(limit.coerceIn(1, 8))
-            .map { it.first }
+        return LocalChunkRetriever.search(listChunks(), query, limit)
     }
 
     fun insertMathVerification(verification: MathVerification) {

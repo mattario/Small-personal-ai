@@ -4,6 +4,7 @@ import {
   type AssistantState,
   type ChatMessage,
 } from '../services/pocket-academic'
+import { escapeHtml } from './html'
 
 export async function renderAssistant(root: HTMLElement) {
   const plugin = pocketAcademic
@@ -53,6 +54,20 @@ export async function renderAssistant(root: HTMLElement) {
           <button>Verify independently</button>
         </form>
         ${verificationList(state)}
+      </section>
+      <section>
+        <h2>Binomial probability</h2>
+        <form id="probability-form">
+          <label>Trials (n)<input name="trials" type="number" min="0" max="1000" value="10" required></label>
+          <label>Successes (k)<input name="successes" type="number" min="0" value="3" required></label>
+          <label>Success probability<input name="probability" type="number" min="0" max="1" step="any" value="0.5" required></label>
+          <select name="event" aria-label="Probability event">
+            <option value="exactly">Exactly k successes</option>
+            <option value="atMost">At most k successes</option>
+          </select>
+          <button>Calculate probability</button>
+        </form>
+        <p>Assumes independent trials with the same success probability. Supports binomial exact and cumulative probabilities for up to 1,000 trials.</p>
       </section>
       <section>
         <h2>Source study questions</h2>
@@ -107,6 +122,22 @@ export async function renderAssistant(root: HTMLElement) {
         notice = result.isCorrect
           ? `Verified correct: ${result.expression} = ${result.computedAnswer}.`
           : `Incorrect: ${result.expression} = ${result.computedAnswer}; proposed ${result.claimedAnswer}.`
+      })
+    })
+    root.querySelector('#probability-form')?.addEventListener('submit', (event) => {
+      event.preventDefault()
+      const data = new FormData(event.currentTarget as HTMLFormElement)
+      void act(async () => {
+        const result = await plugin.calculateBinomialProbability({
+          trials: Number(data.get('trials')),
+          successes: Number(data.get('successes')),
+          probability: Number(data.get('probability')),
+          event: data.get('event') as 'exactly' | 'atMost',
+        })
+        const eventText = result.event === 'exactly'
+          ? `P(X = ${result.successes})`
+          : `P(X ≤ ${result.successes})`
+        notice = `${eventText} = ${(result.result * 100).toFixed(4)}%`
       })
     })
     root.querySelector('#generate-question-form')?.addEventListener('submit', (event) => {
@@ -274,10 +305,4 @@ function evidenceAuditView(audit: NonNullable<ChatMessage['evidenceAudit']>) {
 
 function formatBytes(bytes: number) {
   return `${(bytes / (1024 ** 3)).toFixed(2)} GiB`
-}
-
-function escapeHtml(value: string) {
-  const element = document.createElement('span')
-  element.textContent = value
-  return element.innerHTML.replaceAll('"', '&quot;').replaceAll("'", '&#39;')
 }
