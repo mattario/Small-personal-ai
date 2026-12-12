@@ -1,0 +1,9 @@
+{
+  "name": "Study Assistant",
+  "short_name": "Study",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f4f7fb",
+  "theme_color": "#2457d6",
+  "icons": []
+}

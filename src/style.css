@@ -1,0 +1,33 @@
+:root {
+  font-family: Inter, system-ui, sans-serif;
+  color: #172033;
+  background: #f4f7fb;
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+#app { max-width: 960px; min-height: 100vh; margin: auto; }
+header { padding: 20px 24px 8px; }
+h1, h2, h3 { margin-top: 0; }
+nav { display: flex; gap: 8px; flex-wrap: wrap; padding: 8px 24px; }
+button, input, textarea, select {
+  font: inherit;
+  border: 1px solid #ccd4e0;
+  border-radius: 8px;
+  padding: 10px 12px;
+}
+button { cursor: pointer; background: white; }
+button.active { background: #2457d6; color: white; border-color: #2457d6; }
+main { display: grid; gap: 16px; padding: 16px 24px 32px; }
+form { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; }
+textarea { min-height: 100px; width: 100%; }
+section, article { background: white; border-radius: 12px; padding: 16px; }
+section { margin: 0; }
+article { border: 1px solid #e5e9f0; margin-bottom: 8px; }
+#test-select select { min-width: 180px; }
+#answer-form { width: 100%; }
+#answer-form input { flex: 1; }
+@media (max-width: 600px) {
+  main { grid-template-columns: 1fr; }
+  nav { position: sticky; top: 0; background: #f4f7fb; }
+  form { flex-direction: column; }
+}
