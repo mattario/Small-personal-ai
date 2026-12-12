@@ -185,11 +185,11 @@ class PocketAcademicPlugin : Plugin() {
     fun generateStudyQuestions(call: PluginCall) {
         val topic = call.getString("topic")?.trim().orEmpty()
         runAsync(call) {
-            val chunks = database.searchChunks(topic, 8)
-            val sourceChunks = if (chunks.isEmpty() && topic.isNotEmpty()) {
-                database.listChunks().take(8)
-            } else {
-                chunks
+            val sourceChunks = database.searchChunks(topic, 8)
+            if (sourceChunks.isEmpty()) {
+                throw IOException(
+                    "No document passages match this topic. Try different keywords or import relevant notes."
+                )
             }
             val questions = StudyQuestionGenerator.generate(topic, sourceChunks)
             if (questions.isEmpty()) {

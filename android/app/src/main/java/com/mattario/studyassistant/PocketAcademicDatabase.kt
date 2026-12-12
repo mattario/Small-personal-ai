@@ -4,6 +4,7 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import android.database.sqlite.SQLiteException
 
 internal data class LocalModel(
     val id: String,
@@ -85,6 +86,12 @@ internal class PocketAcademicDatabase(
     context: Context,
     databaseName: String = "pocket-academic.db",
 ) : SQLiteOpenHelper(context, databaseName, null, 5) {
+
+    @Volatile
+    private var ftsReady = false
+
+    @Volatile
+    private var ftsUnavailable = false
 
     override fun onConfigure(db: SQLiteDatabase) {
         db.setForeignKeyConstraintsEnabled(true)
@@ -523,7 +530,114 @@ internal class PocketAcademicDatabase(
         }
 
     fun searchChunks(query: String, limit: Int = 4): List<DocumentChunk> {
-        return LocalChunkRetriever.search(listChunks(), query, limit)
+        val terms = LocalChunkRetriever.searchTerms(query)
+        if (terms.isEmpty()) return emptyList()
+
+        val safeLimit = limit.coerceIn(1, 8)
+
+        // Short academic terms and superscripts are handled by exact lexical search.
+        if (terms.any { it.length < 3 } || query.any { it in "²³¹" }) {
+            return LocalChunkRetriever.search(listChunks(), query, safeLimit)
+        }
+        val db = readableDatabase
+
+        if (ensureFtsIndex(db)) {
+            try {
+                val matchExpression = terms.joinToString(" OR ") { "\"$it\"" }
+                val candidates = db.rawQuery(
+                    """SELECT c.id, c.document_id, d.name,
+                              c.page_start, c.page_end, c.content
+                       FROM document_chunks_fts f
+                       JOIN document_chunks c ON c.id = f.chunk_id
+                       JOIN documents d ON d.id = c.document_id
+                       WHERE document_chunks_fts MATCH ?
+                       ORDER BY bm25(document_chunks_fts)
+                       LIMIT ?""",
+                    arrayOf(matchExpression, (safeLimit * 12).toString()),
+                ).use { cursor ->
+                    buildList {
+                        while (cursor.moveToNext()) {
+                            add(
+                                DocumentChunk(
+                                    id = cursor.getString(0),
+                                    documentId = cursor.getString(1),
+                                    documentName = cursor.getString(2),
+                                    pageStart = cursor.getInt(3),
+                                    pageEnd = cursor.getInt(4),
+                                    content = cursor.getString(5),
+                                ),
+                            )
+                        }
+                    }
+                }
+
+                if (candidates.isNotEmpty()) {
+                    return LocalChunkRetriever.search(candidates, query, safeLimit)
+                }
+            } catch (_: SQLiteException) {
+                // A tokenizer or MATCH limitation must not break document search.
+            }
+        }
+
+        return LocalChunkRetriever.search(listChunks(), query, safeLimit)
+    }
+
+    @Synchronized
+    private fun ensureFtsIndex(db: SQLiteDatabase): Boolean {
+        if (ftsReady) return true
+        if (ftsUnavailable) return false
+
+        return try {
+            db.execSQL(
+                """CREATE VIRTUAL TABLE IF NOT EXISTS document_chunks_fts
+                   USING fts5(chunk_id UNINDEXED, content, tokenize='unicode61')""",
+            )
+
+            db.execSQL(
+                """CREATE TRIGGER IF NOT EXISTS document_chunks_fts_insert
+                   AFTER INSERT ON document_chunks BEGIN
+                     INSERT INTO document_chunks_fts(chunk_id, content)
+                     VALUES (new.id, new.content);
+                   END""",
+            )
+
+            db.execSQL(
+                """CREATE TRIGGER IF NOT EXISTS document_chunks_fts_delete
+                   AFTER DELETE ON document_chunks BEGIN
+                     DELETE FROM document_chunks_fts WHERE chunk_id = old.id;
+                   END""",
+            )
+
+            db.execSQL(
+                """CREATE TRIGGER IF NOT EXISTS document_chunks_fts_update
+                   AFTER UPDATE OF content ON document_chunks BEGIN
+                     DELETE FROM document_chunks_fts WHERE chunk_id = old.id;
+                     INSERT INTO document_chunks_fts(chunk_id, content)
+                     VALUES (new.id, new.content);
+                   END""",
+            )
+
+            val indexedCount = db.rawQuery(
+                "SELECT COUNT(*) FROM document_chunks_fts",
+                null,
+            ).use { cursor ->
+                cursor.moveToFirst()
+                cursor.getLong(0)
+            }
+
+            if (indexedCount == 0L) {
+                db.execSQL(
+                    """INSERT INTO document_chunks_fts(chunk_id, content)
+                       SELECT id, content FROM document_chunks""",
+                )
+            }
+
+            ftsReady = true
+            true
+        } catch (_: SQLiteException) {
+            ftsUnavailable = true
+            false
+        }
     }
 
     fun insertMathVerification(verification: MathVerification) {

@@ -5,6 +5,7 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -94,5 +95,37 @@ class PocketAcademicDatabaseTest {
         }
 
         override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+    }
+
+    @Test
+    fun indexedSearchFindsShortTermsAndDocumentDeletionRemovesResults() {
+        val context: Context = RuntimeEnvironment.getApplication()
+        val name = "fts-${UUID.randomUUID()}.db"
+        val database = PocketAcademicDatabase(context, name)
+
+        try {
+            database.insertDocument(
+                AcademicDocument("fts-document", "Finance.txt", "text/plain", 20L, 1L),
+                listOf(
+                    DocumentChunk(
+                        "fts-chunk",
+                        "fts-document",
+                        "Finance.txt",
+                        3,
+                        3,
+                        "GDP and AI analysis use variable x and R².",
+                    ),
+                ),
+            )
+
+            assertEquals("fts-chunk", database.searchChunks("GDP").single().id)
+            assertEquals("fts-chunk", database.searchChunks("x").single().id)
+
+            database.deleteDocument("fts-document")
+            assertTrue(database.searchChunks("GDP").isEmpty())
+        } finally {
+            database.close()
+            context.deleteDatabase(name)
+        }
     }
 }
