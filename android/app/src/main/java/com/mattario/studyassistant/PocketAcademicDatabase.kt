@@ -45,8 +45,17 @@ internal data class DocumentChunk(
     val content: String,
 )
 
+internal data class MathVerification(
+    val id: String,
+    val expression: String,
+    val claimedAnswer: String?,
+    val computedAnswer: String,
+    val isCorrect: Boolean,
+    val createdAt: Long,
+)
+
 internal class PocketAcademicDatabase(context: Context) :
-    SQLiteOpenHelper(context, "pocket-academic.db", null, 2) {
+    SQLiteOpenHelper(context, "pocket-academic.db", null, 3) {
 
     override fun onConfigure(db: SQLiteDatabase) {
         db.setForeignKeyConstraintsEnabled(true)
@@ -100,9 +109,64 @@ internal class PocketAcademicDatabase(context: Context) :
             )""",
         )
         db.execSQL("CREATE INDEX document_chunk_document ON document_chunks(document_id)")
+        db.execSQL(
+            """CREATE TABLE math_verifications (
+                id TEXT PRIMARY KEY NOT NULL,
+                expression TEXT NOT NULL,
+                claimed_answer TEXT,
+                computed_answer TEXT NOT NULL,
+                is_correct INTEGER NOT NULL,
+                created_at INTEGER NOT NULL
+            )""",
+        )
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        if (oldVersion == 1 && newVersion == 3) {
+            db.execSQL(
+                """CREATE TABLE documents (
+                    id TEXT PRIMARY KEY NOT NULL,
+                    name TEXT NOT NULL,
+                    mime_type TEXT NOT NULL,
+                    bytes INTEGER NOT NULL,
+                    imported_at INTEGER NOT NULL
+                )""",
+            )
+            db.execSQL(
+                """CREATE TABLE document_chunks (
+                    id TEXT PRIMARY KEY NOT NULL,
+                    document_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+                    page_start INTEGER NOT NULL,
+                    page_end INTEGER NOT NULL,
+                    content TEXT NOT NULL
+                )""",
+            )
+            db.execSQL("CREATE INDEX document_chunk_document ON document_chunks(document_id)")
+            db.execSQL(
+                """CREATE TABLE math_verifications (
+                    id TEXT PRIMARY KEY NOT NULL,
+                    expression TEXT NOT NULL,
+                    claimed_answer TEXT,
+                    computed_answer TEXT NOT NULL,
+                    is_correct INTEGER NOT NULL,
+                    created_at INTEGER NOT NULL
+                )""",
+            )
+            return
+        }
+        if (oldVersion == 2 && newVersion == 3) {
+            db.execSQL(
+                """CREATE TABLE math_verifications (
+                    id TEXT PRIMARY KEY NOT NULL,
+                    expression TEXT NOT NULL,
+                    claimed_answer TEXT,
+                    computed_answer TEXT NOT NULL,
+                    is_correct INTEGER NOT NULL,
+                    created_at INTEGER NOT NULL
+                )""",
+            )
+            return
+        }
         if (oldVersion == 1 && newVersion == 2) {
             db.execSQL(
                 """CREATE TABLE documents (
@@ -339,6 +403,48 @@ internal class PocketAcademicDatabase(context: Context) :
             .take(limit.coerceIn(1, 8))
             .map { it.first }
     }
+
+    fun insertMathVerification(verification: MathVerification) {
+        writableDatabase.insertOrThrow(
+            "math_verifications",
+            null,
+            ContentValues().apply {
+                put("id", verification.id)
+                put("expression", verification.expression)
+                put("claimed_answer", verification.claimedAnswer)
+                put("computed_answer", verification.computedAnswer)
+                put("is_correct", if (verification.isCorrect) 1 else 0)
+                put("created_at", verification.createdAt)
+            },
+        )
+    }
+
+    fun listMathVerifications(limit: Int = 20): List<MathVerification> =
+        readableDatabase.query(
+            "math_verifications",
+            null,
+            null,
+            null,
+            null,
+            null,
+            "created_at DESC",
+            limit.coerceIn(1, 100).toString(),
+        ).use { cursor ->
+            buildList {
+                while (cursor.moveToNext()) {
+                    add(
+                        MathVerification(
+                            id = cursor.getString(cursor.getColumnIndexOrThrow("id")),
+                            expression = cursor.getString(cursor.getColumnIndexOrThrow("expression")),
+                            claimedAnswer = cursor.getString(cursor.getColumnIndexOrThrow("claimed_answer")),
+                            computedAnswer = cursor.getString(cursor.getColumnIndexOrThrow("computed_answer")),
+                            isCorrect = cursor.getInt(cursor.getColumnIndexOrThrow("is_correct")) != 0,
+                            createdAt = cursor.getLong(cursor.getColumnIndexOrThrow("created_at")),
+                        ),
+                    )
+                }
+            }
+        }
 
     private fun AcademicDocument.toValues() = ContentValues().apply {
         put("id", id)
