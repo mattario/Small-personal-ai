@@ -536,7 +536,7 @@ internal class PocketAcademicDatabase(
         val safeLimit = limit.coerceIn(1, 8)
 
         // Short academic terms and superscripts are handled by exact lexical search.
-        if (terms.any { it.length < 3 } || query.any { it in "²³¹" }) {
+        if (LocalChunkRetriever.requiresLexicalSearch(query)) {
             return LocalChunkRetriever.search(listChunks(), query, safeLimit)
         }
         val db = readableDatabase

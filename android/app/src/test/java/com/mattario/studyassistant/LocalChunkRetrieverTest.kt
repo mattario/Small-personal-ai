@@ -58,4 +58,41 @@ class LocalChunkRetrieverTest {
 
         assertEquals("repeated", results.first().id)
     }
+
+
+    @Test
+    fun expandsEconomicsAbbreviationsToTheirFullTerms() {
+        val notes = chunk(
+            "economics",
+            "Price elasticity of demand measures responsiveness. " +
+                "Marginal revenue is the additional revenue. " +
+                "Gross domestic product measures output."
+        )
+
+        assertEquals("economics", LocalChunkRetriever.search(listOf(notes), "PED").single().id)
+        assertEquals("economics", LocalChunkRetriever.search(listOf(notes), "MR").single().id)
+        assertEquals("economics", LocalChunkRetriever.search(listOf(notes), "GDP").single().id)
+    }
+
+    @Test
+    fun recognizesGreekLettersAndMathematicalNotation() {
+        val notes = chunk(
+            "math",
+            "The change in quantity is ΔQ. Alpha is written as α. " +
+                "The expression x² ≤ 9 has a square root."
+        )
+
+        assertEquals("math", LocalChunkRetriever.search(listOf(notes), "ΔQ").single().id)
+        assertEquals("math", LocalChunkRetriever.search(listOf(notes), "alpha").single().id)
+        assertEquals("math", LocalChunkRetriever.search(listOf(notes), "x²").single().id)
+        assertEquals("math", LocalChunkRetriever.search(listOf(notes), "≤").single().id)
+    }
+
+    @Test
+    fun routesMathematicalSymbolsToLexicalSearch() {
+        assertTrue(LocalChunkRetriever.requiresLexicalSearch("P=MC"))
+        assertTrue(LocalChunkRetriever.requiresLexicalSearch("ΔQ"))
+        assertTrue(LocalChunkRetriever.requiresLexicalSearch("x²"))
+        assertTrue(!LocalChunkRetriever.requiresLexicalSearch("price elasticity"))
+    }
 }
